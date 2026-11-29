@@ -95,7 +95,7 @@ jobs:
     with:
       dir: v1/demos
       library_dir: v1
-      compiler_profile: hal/tc/arm-gcc
+      compiler_profile: hal/tc/gcc
       platform_profile: hal/mcu/lpc4074
     secrets: inherit
 
@@ -108,7 +108,7 @@ jobs:
     with:
       dir: v1/demos
       library_dir: v1
-      compiler_profile: hal/tc/arm-gcc
+      compiler_profile: hal/tc/gcc
       platform_profile: hal/mcu/lpc4078
     secrets: inherit
 
@@ -121,7 +121,7 @@ jobs:
     with:
       dir: v1/demos
       library_dir: v1
-      compiler_profile: hal/tc/arm-gcc
+      compiler_profile: hal/tc/gcc
       platform_profile: hal/mcu/stm32f103c8
     secrets: inherit
 
