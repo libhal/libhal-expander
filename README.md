@@ -11,12 +11,14 @@ libhal compatible device drivers IO expander type devices.
 
 This repository holds one directory per major version:
 
-| Directory | Package version | Requires |
-| --------- | --------------- | -------- |
-| `v1/`     | `1.x.y`         | libhal 4 |
+| Directory | Package version  | Requires |
+| --------- | ---------------- | -------- |
+| `v1/`     | `1.x.y`          | libhal 4 |
+| `v2/`     | `2.0.0-alpha.N`  | libhal 5 |
 
-Each directory is built, tested and released on its own. The commands below
-are for `v1/`.
+Each directory is built, tested and released on its own. `v2/` is being ported
+from `v1/` one driver at a time and is released as alphas until every driver
+is ported. The commands below are for `v1/`.
 
 ## 📚 Software APIs & Usage
 
