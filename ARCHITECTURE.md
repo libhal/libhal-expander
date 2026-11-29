@@ -32,6 +32,10 @@ To make your own libhal library:
 
 ## Layout of the Directory
 
+Each major version lives in its own directory (`v1/`). The sections below
+describe the layout of one of them; `.github/`, `datasheets/` and the top-level
+documents are shared.
+
 ### `.github/workflows/`
 
 This directory contains GitHub Actions workflow files for continuous integration
