@@ -59,6 +59,7 @@ jobs:
     uses: libhal/ci/.github/workflows/library_check.yml@5.x.y
     with:
       dir: v1
+      macos_timeout_minutes: 10
     secrets: inherit
 
   deployment_check_v1:
@@ -69,6 +70,7 @@ jobs:
     uses: libhal/ci/.github/workflows/package_and_upload_all.yml@5.x.y
     with:
       dir: v1
+      macos_timeout_minutes: 10
     secrets: inherit
 
   # Builds the package and runs its unit tests and test_package.
