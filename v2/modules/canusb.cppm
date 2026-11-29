@@ -1,0 +1,156 @@
+// Copyright 2026 Khalil Estell and the libhal contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+export module hal.expander:canusb;
+
+import std;
+
+import hal;
+
+namespace hal::expander {
+/**
+ * @brief CANUSB driver: a CAN transceiver over a USB-to-CAN adapter's serial
+ * port
+ *
+ * Cheap USB-to-CAN adapters speak the Lawicel (SLCAN) protocol over a serial
+ * port: the adapter shows up as a UART, and CAN frames cross it as lines of
+ * text. This driver is the `hal::can_transceiver` for such an adapter, so
+ * an application, or a device driver that takes a `hal::can_transceiver`, can
+ * use a laptop or a microcontroller's UART as a node on a CAN bus. Despite the
+ * name, anything that carries the text works, USB or a plain UART or RS232.
+ *
+ * ```cpp
+ * std::array<hal::can_message, 32> receive_buffer{};
+ * hal::expander::canusb canusb(serial, receive_buffer);
+ * hal::expander::canusb::bus_manager bus_manager(canusb);
+ *
+ * bus_manager.baud_rate(500'000);
+ * bus_manager.bus_on();
+ * canusb.send({ .id = 0x111, .length = 1, .payload = { 0xAA } });
+ * ```
+ *
+ * The adapter starts closed: set the baud rate with the bus manager, then
+ * `bus_on()`, which opens the channel. `send()` throws until it is open.
+ *
+ * Messages are read from the serial port's receive buffer when
+ * `receive_buffer()` or `receive_count()` is called, so the serial port's
+ * buffer has to be large enough to hold what arrives between calls. Bytes it
+ * overwrites before they are read are lost, and so are the messages in them.
+ * Nothing is received without a call, and no interrupt is used.
+ *
+ * Not safe to use from more than one context at a time.
+ */
+export class canusb final : public hal::can_transceiver
+{
+public:
+  class bus_manager;
+
+  /// The rate reported until a bus manager sets one. Adapters differ in the
+  /// rate they start at, and the protocol can't ask.
+  static constexpr hal::u32 assumed_baud_rate = 125'000;
+
+  /**
+   * @brief Create a transceiver for the adapter on a serial port
+   *
+   * Doesn't send anything. It ignores what the serial port received before it
+   * was made, and reads from then on.
+   *
+   * @param p_serial - the serial port the adapter is on, set to the rate the
+   * adapter's own port uses (typically 115,200 baud). It must outlive the
+   * driver.
+   * @param p_receive_buffer - where received messages go, the oldest
+   * overwritten first. It must outlive the driver and hold at least one
+   * message.
+   * @throws hal::argument_out_of_domain - if `p_receive_buffer` is empty
+   */
+  canusb(hal::ref<hal::serial> p_serial [[clang::lifetimebound]],
+         std::span<hal::can_message> p_receive_buffer [[clang::lifetimebound]]);
+
+  canusb(canusb const&) = delete;
+  canusb& operator=(canusb const&) = delete;
+  canusb(canusb&&) = delete;
+  canusb& operator=(canusb&&) = delete;
+  ~canusb() = default;
+
+private:
+  static constexpr hal::usize max_line_size = 27;
+
+  hal::hertz driver_baud_rate() override;
+  /**
+   * @throws hal::operation_not_permitted - if the channel isn't open:
+   * `bus_on()` hasn't been called on the bus manager
+   */
+  void driver_send(hal::can_message const& p_message) override;
+  hal::circular_span<hal::can_message const> driver_receive_buffer() override;
+  hal::usize driver_receive_count() override;
+
+  /// Takes what the serial port has received since the last call
+  void read_serial();
+  void accept(hal::byte p_character);
+
+  hal::ref<hal::serial> m_serial;
+  std::span<hal::can_message> m_receive_buffer;
+  hal::usize m_receive_count = 0;
+  /// How much of what the serial port has received has been read
+  hal::usize m_serial_count;
+  /// The line being received, without its carriage return. A size above the
+  /// buffer's means the line was too long to be a frame.
+  std::array<hal::byte, max_line_size> m_line{};
+  hal::u8 m_line_size = 0;
+  hal::u32 m_baud_rate = assumed_baud_rate;
+  bool m_open = false;
+};
+
+/**
+ * @brief The CANUSB adapter's bus manager: baud rate, filter mode, bus-off
+ *
+ * Constructed from a `canusb`, which must outlive it.
+ *
+ * The adapter has no way to report bus-off or to filter on its own: the filter
+ * mode is accepted and ignored, so every message is received, and the bus-off
+ * callback is kept and never called. It isn't suitable for anything that needs
+ * either.
+ */
+class canusb::bus_manager final : public hal::can_bus_manager
+{
+public:
+  /// @param p_canusb - the transceiver to manage
+  explicit bus_manager(hal::ref<canusb> p_canusb [[clang::lifetimebound]]);
+  bus_manager(bus_manager const&) = delete;
+  bus_manager& operator=(bus_manager const&) = delete;
+  bus_manager(bus_manager&&) = delete;
+  bus_manager& operator=(bus_manager&&) = delete;
+  ~bus_manager() = default;
+
+private:
+  /**
+   * @param p_hertz - one of 10,000, 20,000, 50,000, 100,000, 125,000, 250,000,
+   * 500,000, 800,000 or 1,000,000
+   * @throws hal::operation_not_permitted - if the channel is open. Close the
+   * adapter and make a new driver to change the rate.
+   * @throws hal::operation_not_supported - if the adapter has no such rate
+   */
+  void driver_baud_rate(hal::u32 p_hertz) override;
+  /// Does nothing: every message is accepted
+  void driver_filter_mode(hal::can_message_acceptance p_accept) override;
+  /// Keeps the callback. It is never called.
+  void driver_on_bus_off(hal::can_bus_off_callback& p_callback) override;
+  void driver_clear_bus_off() noexcept override;
+  /// Opens the channel. Does nothing if it is open.
+  void driver_bus_on() override;
+
+  hal::ref<canusb> m_canusb;
+  hal::can_bus_off_callback* m_bus_off_callback = nullptr;
+};
+}  // namespace hal::expander

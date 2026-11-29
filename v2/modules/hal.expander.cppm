@@ -22,5 +22,6 @@
 
 export module hal.expander;
 
+export import :canusb;
 export import :slcan;
 export import :tca9548a;
