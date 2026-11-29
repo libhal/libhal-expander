@@ -7,10 +7,21 @@
 
 libhal compatible device drivers IO expander type devices.
 
+## 🗂️ Versions
+
+This repository holds one directory per major version:
+
+| Directory | Package version | Requires |
+| --------- | --------------- | -------- |
+| `v1/`     | `1.x.y`         | libhal 4 |
+
+Each directory is built, tested and released on its own. The commands below
+are for `v1/`.
+
 ## 📚 Software APIs & Usage
 
 To learn about the available drivers and APIs see the the headers in the
-[`include/libhal-expander`](https://github.com/libhal/libhal-expander/tree/main/include/libhal-expander)
+[`v1/include/libhal-expander`](https://github.com/libhal/libhal-expander/tree/main/v1/include/libhal-expander)
 directory.
 
 ## 🧰 Getting Started with libhal
@@ -25,22 +36,22 @@ To build and install the package, start at the root of the repo and execute the
 following command:
 
 ```bash
-conan create . -pr hal/tc/llvm -pr hal/mcu/stm32f103c8
+conan create v1 -pr hal/tc/llvm -pr hal/mcu/stm32f103c8
 ```
 
 To compile the package for the `lpc4078`, simply replace the `stm32f103c8`
 profile with the appropriate profile name. For example:
 
 ```bash
-conan create . -pr hal/tc/llvm -pr hal/mcu/lpc4078
+conan create v1 -pr hal/tc/llvm -pr hal/mcu/lpc4078
 ```
 
 To build for you local machine, simply supply the OS
 
 ```bash
-conan create . -pr hal/tc/llvm -pr hal/os/mac
-conan create . -pr hal/tc/llvm -pr hal/os/linux
-conan create . -pr hal/tc/llvm -pr hal/os/windows
+conan create v1 -pr hal/tc/llvm -pr hal/os/mac
+conan create v1 -pr hal/tc/llvm -pr hal/os/linux
+conan create v1 -pr hal/tc/llvm -pr hal/os/windows
 ```
 
 ## 🏗️ Building Demos
@@ -52,7 +63,7 @@ package. If you haven't done so, see:
 To build demos, start at the root of the repo and execute the following command:
 
 ```bash
-conan build demos -pr hal/tc/llvm -pr hal/mcu/stm32f103c8
+conan build v1/demos -pr hal/tc/llvm -pr hal/mcu/stm32f103c8
 ```
 
 Replace `hal/mcu/stm32f103c8` with:
@@ -61,7 +72,7 @@ Replace `hal/mcu/stm32f103c8` with:
 - `hal/bare/mod-lpc40-v5`
 - `hal/bare/mod-stm32f1-v5`
 
-Demos are only supported by the platforms listed in the `demos/platforms/`
+Demos are only supported by the platforms listed in the `v1/demos/platforms/`
 directory.
 
 ## 📋 Adding `libhal-expander` to your project
@@ -87,7 +98,7 @@ target_link_libraries(app.elf PRIVATE libhal::expander)
 Replace `app.elf` with the name of your executable.
 
 The available headers for your app or library will exist in the
-[`include/libhal-expander/`](./include/libhal-expander) directory.
+[`v1/include/libhal-expander/`](./v1/include/libhal-expander) directory.
 
 ## 🌟 Package Semantic Versioning Explained
 
