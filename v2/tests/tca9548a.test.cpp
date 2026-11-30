@@ -64,13 +64,13 @@ void set_ports_test()
 {
   using namespace boost::ut;
 
-  "set_ports() writes the bitset as one control byte"_test = []() {
+  "ports() writes the bitset as one control byte"_test = []() {
     // Setup
     test::fake_i2c i2c;
     hal::expander::tca9548a mux(i2c, 0x72);
 
     // Exercise
-    mux.set_ports(0b1010'0101);
+    mux.ports(0b1010'0101);
 
     // Verify
     expect(that % 1U == i2c.calls.size());
@@ -80,26 +80,26 @@ void set_ports_test()
     expect(that % 0U == i2c.calls[0].read_size);
   };
 
-  "set_ports() with nothing set disconnects every bus"_test = []() {
+  "ports() with nothing set disconnects every bus"_test = []() {
     // Setup
     test::fake_i2c i2c;
     hal::expander::tca9548a mux(i2c);
 
     // Exercise
-    mux.set_ports({});
+    mux.ports({});
 
     // Verify
     expect(that % std::vector<hal::byte>{ 0 } == i2c.calls[0].written);
   };
 
-  "set_ports() throws no_such_device when the mux is missing"_test = []() {
+  "ports() throws no_such_device when the mux is missing"_test = []() {
     // Setup
     test::fake_i2c i2c;
     i2c.missing_address = hal::expander::tca9548a::default_address;
     hal::expander::tca9548a mux(i2c);
 
     // Exercise and verify
-    expect(throws<hal::no_such_device>([&] { mux.set_ports(1); }));
+    expect(throws<hal::no_such_device>([&] { mux.ports(1); }));
   };
 }
 
@@ -107,14 +107,14 @@ void get_ports_status_test()
 {
   using namespace boost::ut;
 
-  "get_ports_status() reads the control register"_test = []() {
+  "ports() reads the control register"_test = []() {
     // Setup
     test::fake_i2c i2c;
     i2c.read_queue = { 0b0001'0010 };
     hal::expander::tca9548a mux(i2c, 0x71);
 
     // Exercise
-    auto const ports = mux.get_ports_status();
+    auto const ports = mux.ports();
 
     // Verify
     expect(that % 0b0001'0010U == ports.to_ulong());
@@ -244,13 +244,13 @@ void i2c_adapter_test()
     adapter bus(mux, 0x01);
 
     // Exercise
-    mux.set_ports(0x01);
+    mux.ports(0x01);
     bus.transaction(0x40, {}, {});
     // Even a superset must be replaced: an extra bus may have a device
     // with the same address as the one behind this adapter.
-    mux.set_ports(0x03);
+    mux.ports(0x03);
     bus.transaction(0x40, {}, {});
-    mux.set_ports(0x00);
+    mux.ports(0x00);
     bus.transaction(0x40, {}, {});
 
     // Verify
@@ -268,9 +268,9 @@ void i2c_adapter_test()
     i2c.read_queue = { 0x01, 0x02 };
 
     // Exercise
-    expect(that % 1UL == mux.get_ports_status().to_ulong());
+    expect(that % 1UL == mux.ports().to_ulong());
     bus.transaction(0x40, {}, {});
-    expect(that % 2UL == mux.get_ports_status().to_ulong());
+    expect(that % 2UL == mux.ports().to_ulong());
     bus.transaction(0x40, {}, {});
 
     // Verify
@@ -307,7 +307,7 @@ void i2c_adapter_test()
     i2c.missing_address = mux_type::default_address;
 
     // Exercise
-    expect(throws<hal::no_such_device>([&] { mux.set_ports(0x02); }));
+    expect(throws<hal::no_such_device>([&] { mux.ports(0x02); }));
     i2c.missing_address.reset();
     bus.transaction(0x40, {}, {});
 
@@ -325,8 +325,8 @@ void i2c_adapter_test()
     i2c.missing_address = mux_type::default_address;
 
     // Exercise
-    expect(throws<hal::no_such_device>(
-      [&] { static_cast<void>(mux.get_ports_status()); }));
+    expect(
+      throws<hal::no_such_device>([&] { static_cast<void>(mux.ports()); }));
     i2c.missing_address.reset();
     bus.transaction(0x40, {}, {});
 

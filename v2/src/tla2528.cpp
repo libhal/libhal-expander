@@ -136,7 +136,7 @@ void tla2528::configure_pin(pin_mode p_mode, hal::byte p_pin)
   }
 }
 
-void tla2528::set_output_pin(hal::byte p_pin, bool p_high)
+void tla2528::output_level(hal::byte p_pin, bool p_high)
 {
   throw_if_invalid_pin(p_pin);
   // The bit commands change this pin and leave the others, so nothing has to
@@ -150,35 +150,34 @@ void tla2528::set_output_pin(hal::byte p_pin, bool p_high)
   }
 }
 
-void tla2528::set_output_bus(hal::byte p_values)
+void tla2528::output_levels(hal::byte p_values)
 {
   registers(*m_i2c, m_address).write(register_address::gpo_value, p_values);
 }
 
-bool tla2528::get_output_pin_state(hal::byte p_pin)
+bool tla2528::output_level(hal::byte p_pin)
 {
   throw_if_invalid_pin(p_pin);
-  return hal::bit_extract(hal::bit_mask::from(p_pin), get_output_bus_state()) !=
-         0;
+  return hal::bit_extract(hal::bit_mask::from(p_pin), output_levels()) != 0;
 }
 
-hal::byte tla2528::get_output_bus_state()
+hal::byte tla2528::output_levels()
 {
   return registers(*m_i2c, m_address).read(register_address::gpo_value);
 }
 
-bool tla2528::get_input_pin(hal::byte p_pin)
+bool tla2528::input_level(hal::byte p_pin)
 {
   throw_if_invalid_pin(p_pin);
-  return hal::bit_extract(hal::bit_mask::from(p_pin), get_input_bus()) != 0;
+  return hal::bit_extract(hal::bit_mask::from(p_pin), input_levels()) != 0;
 }
 
-hal::byte tla2528::get_input_bus()
+hal::byte tla2528::input_levels()
 {
   return registers(*m_i2c, m_address).read(register_address::gpi_value);
 }
 
-hal::u16 tla2528::get_adc_reading(hal::byte p_pin)
+hal::u16 tla2528::adc_reading(hal::byte p_pin)
 {
   throw_if_invalid_pin(p_pin);
   select_analog_pin(p_pin);
@@ -245,7 +244,7 @@ tla2528::adc::~adc()
 
 hal::u16 tla2528::adc::driver_read()
 {
-  return m_chip->get_adc_reading(m_pin);
+  return m_chip->adc_reading(m_pin);
 }
 
 namespace {
@@ -282,7 +281,7 @@ void tla2528::input_pin::driver_configure(hal::pin_settings const& p_settings)
 
 bool tla2528::input_pin::driver_level()
 {
-  return m_chip->get_input_pin(m_pin);
+  return m_chip->input_level(m_pin);
 }
 
 tla2528::output_pin::output_pin(hal::ref<tla2528> p_chip,
@@ -318,13 +317,13 @@ bool tla2528::output_pin::driver_level()
   auto const drive = registers(*m_chip->m_i2c, m_chip->m_address)
                        .read(register_address::gpo_drive_cfg);
   if ((drive & (1U << m_pin)) == 0) {
-    return m_chip->get_input_pin(m_pin);
+    return m_chip->input_level(m_pin);
   }
-  return m_chip->get_output_pin_state(m_pin);
+  return m_chip->output_level(m_pin);
 }
 
 void tla2528::output_pin::driver_level(bool p_high)
 {
-  m_chip->set_output_pin(m_pin, p_high);
+  m_chip->output_level(m_pin, p_high);
 }
 }  // namespace hal::expander

@@ -37,7 +37,7 @@ tca9548a::tca9548a(hal::ref<hal::i2c> p_i2c, hal::byte p_address)
   }
 }
 
-void tca9548a::set_ports(std::bitset<8> p_ports)
+void tca9548a::ports(std::bitset<8> p_ports)
 {
   std::array const control{ static_cast<hal::byte>(p_ports.to_ulong()) };
   // A failed write may still have changed the hardware selection.
@@ -46,12 +46,12 @@ void tca9548a::set_ports(std::bitset<8> p_ports)
   m_selected_ports = control[0];
 }
 
-std::bitset<8> tca9548a::get_ports_status()
+std::bitset<8> tca9548a::ports()
 {
   m_selected_ports = 0;
-  auto const ports = hal::read<1>(*m_i2c, m_address)[0];
-  m_selected_ports = ports;
-  return { ports };
+  auto const selected = hal::read<1>(*m_i2c, m_address)[0];
+  m_selected_ports = selected;
+  return { selected };
 }
 
 tca9548a::i2c::i2c(hal::ref<tca9548a> p_mux, hal::byte p_ports)
@@ -78,7 +78,7 @@ void tca9548a::i2c::driver_transaction(
   mem::scatter_span<hal::byte> p_data_in)
 {
   if (m_mux->m_selected_ports != m_ports) {
-    m_mux->set_ports(m_ports);
+    m_mux->ports(m_ports);
   }
   m_mux->m_i2c->transaction(p_address, p_data_out, p_data_in);
 }
