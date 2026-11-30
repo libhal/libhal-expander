@@ -125,54 +125,54 @@ void get_ports_status_test()
   };
 }
 
-void channel_test()
+void i2c_adapter_test()
 {
   using namespace boost::ut;
   using mux_type = hal::expander::tca9548a;
-  using channel = mux_type::channel;
+  using adapter = mux_type::i2c;
 
-  static_assert(std::derived_from<channel, hal::i2c>);
-  static_assert(not std::is_copy_constructible_v<channel>);
-  static_assert(not std::is_move_constructible_v<channel>);
+  static_assert(std::derived_from<adapter, hal::i2c>);
+  static_assert(not std::is_copy_constructible_v<adapter>);
+  static_assert(not std::is_move_constructible_v<adapter>);
   static_assert(not std::is_copy_constructible_v<mux_type>);
   static_assert(not std::is_move_constructible_v<mux_type>);
 
-  "channel reserves ports without touching the bus"_test = [] {
+  "adapter reserves ports without touching the bus"_test = [] {
     // Setup
     test::fake_i2c i2c;
     mux_type mux(i2c);
 
     // Exercise and verify
     {
-      channel first(mux, 0b0000'0011);
-      channel second(mux, 0b1000'0000);
+      adapter first(mux, 0b0000'0011);
+      adapter second(mux, 0b1000'0000);
       expect(
-        throws<hal::argument_out_of_domain>([&] { channel empty(mux, 0x00); }));
+        throws<hal::argument_out_of_domain>([&] { adapter empty(mux, 0x00); }));
       expect(throws<hal::device_or_resource_busy>(
-        [&] { channel overlap(mux, 0b0000'0110); }));
+        [&] { adapter overlap(mux, 0b0000'0110); }));
       // A rejected acquisition must not reserve its nonoverlapping bits.
-      channel third(mux, 0b0000'0100);
+      adapter third(mux, 0b0000'0100);
       expect(that % true == i2c.calls.empty());
     }
-    channel all(mux, 0xFF);
+    adapter all(mux, 0xFF);
     expect(that % true == i2c.calls.empty());
   };
 
-  "channel destruction releases only its own ports"_test = [] {
+  "adapter destruction releases only its own ports"_test = [] {
     // Setup
     test::fake_i2c i2c;
     mux_type mux(i2c);
-    channel first(mux, 0x01);
+    adapter first(mux, 0x01);
 
     // Exercise
     {
-      channel second(mux, 0x02);
+      adapter second(mux, 0x02);
     }
-    channel second(mux, 0x02);
+    adapter second(mux, 0x02);
 
     // Verify
     expect(throws<hal::device_or_resource_busy>(
-      [&] { channel overlap(mux, 0x01); }));
+      [&] { adapter overlap(mux, 0x01); }));
   };
 
   "different muxes have independent port reservations"_test = [] {
@@ -182,19 +182,19 @@ void channel_test()
     mux_type second_mux(i2c, 0x71);
 
     // Exercise
-    channel first(first_mux, 0xFF);
-    channel second(second_mux, 0xFF);
+    adapter first(first_mux, 0xFF);
+    adapter second(second_mux, 0xFF);
 
     // Verify
     expect(that % true == i2c.calls.empty());
   };
 
-  "channel selects its full mask and forwards a combined transaction"_test =
+  "adapter selects its full mask and forwards a combined transaction"_test =
     [] {
       // Setup
       test::fake_i2c i2c;
       mux_type mux(i2c, 0x73);
-      channel bus(mux, 0b1000'0100);
+      adapter bus(mux, 0b1000'0100);
       std::array<hal::byte, 2> const out{ 0x12, 0x34 };
       std::array<hal::byte, 2> in{};
       i2c.read_queue = { 0x56, 0x78 };
@@ -216,12 +216,12 @@ void channel_test()
       expect(that % std::array<hal::byte, 2>{ 0x56, 0x78 } == in);
     };
 
-  "channel skips redundant selections and switches between owners"_test = [] {
+  "adapter skips redundant selections and switches between owners"_test = [] {
     // Setup
     test::fake_i2c i2c;
     mux_type mux(i2c);
-    channel first(mux, 0x01);
-    channel second(mux, 0x02);
+    adapter first(mux, 0x01);
+    adapter second(mux, 0x02);
 
     // Exercise
     first.transaction(0x40, {}, {});
@@ -237,17 +237,17 @@ void channel_test()
     expect(that % std::vector<hal::byte>{ 0x01 } == i2c.calls[5].written);
   };
 
-  "manual selection updates the channel cache"_test = [] {
+  "manual selection updates the adapter cache"_test = [] {
     // Setup
     test::fake_i2c i2c;
     mux_type mux(i2c);
-    channel bus(mux, 0x01);
+    adapter bus(mux, 0x01);
 
     // Exercise
     mux.set_ports(0x01);
     bus.transaction(0x40, {}, {});
     // Even a superset must be replaced: an extra bus may have a device
-    // with the same address as the one behind this channel.
+    // with the same address as the one behind this adapter.
     mux.set_ports(0x03);
     bus.transaction(0x40, {}, {});
     mux.set_ports(0x00);
@@ -260,11 +260,11 @@ void channel_test()
     expect(that % std::vector<hal::byte>{ 0x01 } == i2c.calls[6].written);
   };
 
-  "reading the selection refreshes the channel cache"_test = [] {
+  "reading the selection refreshes the adapter cache"_test = [] {
     // Setup
     test::fake_i2c i2c;
     mux_type mux(i2c);
-    channel bus(mux, 0x01);
+    adapter bus(mux, 0x01);
     i2c.read_queue = { 0x01, 0x02 };
 
     // Exercise
@@ -283,7 +283,7 @@ void channel_test()
     // Setup
     test::fake_i2c i2c;
     mux_type mux(i2c);
-    channel bus(mux, 0x01);
+    adapter bus(mux, 0x01);
     i2c.missing_address = mux_type::default_address;
 
     // Exercise
@@ -302,7 +302,7 @@ void channel_test()
     // Setup
     test::fake_i2c i2c;
     mux_type mux(i2c);
-    channel bus(mux, 0x01);
+    adapter bus(mux, 0x01);
     bus.transaction(0x40, {}, {});
     i2c.missing_address = mux_type::default_address;
 
@@ -320,7 +320,7 @@ void channel_test()
     // Setup
     test::fake_i2c i2c;
     mux_type mux(i2c);
-    channel bus(mux, 0x01);
+    adapter bus(mux, 0x01);
     bus.transaction(0x40, {}, {});
     i2c.missing_address = mux_type::default_address;
 
@@ -339,7 +339,7 @@ void channel_test()
     // Setup
     test::fake_i2c i2c;
     mux_type mux(i2c);
-    channel bus(mux, 0x01);
+    adapter bus(mux, 0x01);
     i2c.missing_address = 0x40;
 
     // Exercise
@@ -359,5 +359,5 @@ int main()
   constructor_test();
   set_ports_test();
   get_ports_status_test();
-  channel_test();
+  i2c_adapter_test();
 }

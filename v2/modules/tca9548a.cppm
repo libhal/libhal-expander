@@ -37,17 +37,17 @@ namespace hal::expander {
  * // ... talk to the device behind port 2 over `i2c`
  * ```
  *
- * A `channel` acquires one or more ports and implements `hal::i2c`, selecting
- * those ports before forwarding a transaction to the upstream bus:
+ * An `i2c` adapter acquires one or more ports and implements `hal::i2c`,
+ * selecting those ports before forwarding a transaction to the upstream bus:
  *
  * ```cpp
- * hal::expander::tca9548a::channel bus2(mux, 0b0000'0100);
+ * hal::expander::tca9548a::i2c bus2(mux, 0b0000'0100);
  * // Pass bus2 to a device driver in place of the upstream I2C bus.
  * ```
- * Serialize access to the mux and all its channels: selecting ports and
+ * Serialize access to the mux and all its I2C adapters: selecting ports and
  * forwarding a transaction must happen together. Only this object may write
  * the mux control register. After an external reset, call `set_ports()` to
- * restore a known selection before using a channel.
+ * restore a known selection before using an adapter.
  */
 export class tca9548a final
 {
@@ -57,10 +57,10 @@ public:
    *
    * Construction reserves ports without bus traffic. Destruction releases the
    * reservation without changing the hardware selection. The mux must outlive
-   * the channel, and the channel must outlive drivers that refer to it.
-   * Devices on ports in the same channel must have distinct addresses.
+   * the adapter, and the adapter must outlive drivers that refer to it.
+   * Devices on ports in the same adapter must have distinct addresses.
    */
-  class channel final : public hal::i2c
+  class i2c final : public hal::i2c
   {
   public:
     /**
@@ -71,19 +71,22 @@ public:
      * @throws hal::argument_out_of_domain - if no ports are requested
      * @throws hal::device_or_resource_busy - if any requested port is acquired
      */
-    explicit channel(hal::ref<tca9548a> p_mux [[clang::lifetimebound]],
-                     std::bitset<8> p_ports);
+    explicit i2c(hal::ref<tca9548a> p_mux [[clang::lifetimebound]],
+                 hal::byte p_ports);
     /// Release the acquired ports without performing I2C transactions.
-    ~channel();
+    // The interface's destructor is protected and not virtual, and this class
+    // has the same name, so clang-tidy reads this as hiding it. It doesn't.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
+    ~i2c();
 
-    /// Channels have unique ownership of their port reservations.
-    channel(channel const&) = delete;
-    /// Channels have unique ownership of their port reservations.
-    channel& operator=(channel const&) = delete;
-    /// Channels keep a stable address for drivers that refer to them.
-    channel(channel&&) = delete;
-    /// Channels keep a stable address for drivers that refer to them.
-    channel& operator=(channel&&) = delete;
+    /// I2C adapters have unique ownership of their port reservations.
+    i2c(i2c const&) = delete;
+    /// I2C adapters have unique ownership of their port reservations.
+    i2c& operator=(i2c const&) = delete;
+    /// I2C adapters keep a stable address for drivers that refer to them.
+    i2c(i2c&&) = delete;
+    /// I2C adapters keep a stable address for drivers that refer to them.
+    i2c& operator=(i2c&&) = delete;
 
   private:
     void driver_transaction(hal::byte p_address,
@@ -117,9 +120,9 @@ public:
   tca9548a(tca9548a const&) = delete;
   /// A mux has unique ownership of its reservation and selection state.
   tca9548a& operator=(tca9548a const&) = delete;
-  /// A mux keeps a stable address for channels that refer to it.
+  /// A mux keeps a stable address for I2C adapters that refer to it.
   tca9548a(tca9548a&&) = delete;
-  /// A mux keeps a stable address for channels that refer to it.
+  /// A mux keeps a stable address for I2C adapters that refer to it.
   tca9548a& operator=(tca9548a&&) = delete;
 
   /**
@@ -159,7 +162,7 @@ public:
 private:
   hal::ref<hal::i2c> m_i2c;
   hal::byte m_address;
-  // Zero also invalidates the cache: channels always have a nonzero mask.
+  // Zero also invalidates the cache: I2C adapters always have a nonzero mask.
   hal::byte m_selected_ports = 0;
   hal::byte m_acquired_ports = 0;
 };

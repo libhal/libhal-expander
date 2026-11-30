@@ -54,9 +54,9 @@ std::bitset<8> tca9548a::get_ports_status()
   return { ports };
 }
 
-tca9548a::channel::channel(hal::ref<tca9548a> p_mux, std::bitset<8> p_ports)
+tca9548a::i2c::i2c(hal::ref<tca9548a> p_mux, hal::byte p_ports)
   : m_mux(p_mux)
-  , m_ports(static_cast<hal::byte>(p_ports.to_ulong()))
+  , m_ports(p_ports)
 {
   if (m_ports == 0) {
     throw hal::argument_out_of_domain(this);
@@ -67,12 +67,12 @@ tca9548a::channel::channel(hal::ref<tca9548a> p_mux, std::bitset<8> p_ports)
   m_mux->m_acquired_ports |= m_ports;
 }
 
-tca9548a::channel::~channel()
+tca9548a::i2c::~i2c()
 {
   m_mux->m_acquired_ports &= static_cast<hal::byte>(~m_ports);
 }
 
-void tca9548a::channel::driver_transaction(
+void tca9548a::i2c::driver_transaction(
   hal::byte p_address,
   mem::scatter_span<hal::byte const> p_data_out,
   mem::scatter_span<hal::byte> p_data_in)
