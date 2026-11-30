@@ -68,4 +68,59 @@ private:
     }
   }
 };
+
+/**
+ * @brief Serial port that records what is written to it and lets a test make
+ * bytes arrive
+ */
+class fake_serial : public hal::serial
+{
+public:
+  /// What each call to `write()` sent, as text
+  std::vector<std::string> writes;
+
+  /// @param p_capacity - the size of the receive buffer
+  explicit fake_serial(std::size_t p_capacity = 256)
+    : m_buffer(p_capacity)
+  {
+  }
+
+  /// Make bytes arrive, as if the port received them
+  void receive(std::string_view p_text)
+  {
+    for (char const character : p_text) {
+      m_buffer[m_count % m_buffer.size()] = static_cast<hal::byte>(character);
+      m_count++;
+    }
+  }
+
+  ~fake_serial() = default;
+
+private:
+  void driver_configure(settings const&) override
+  {
+  }
+
+  void driver_write(mem::scatter_span<hal::byte const> p_data) override
+  {
+    std::string text;
+    for (auto const element : p_data) {
+      text.push_back(static_cast<char>(element));
+    }
+    writes.push_back(std::move(text));
+  }
+
+  hal::circular_span<hal::byte const> driver_receive_buffer() override
+  {
+    return std::span<hal::byte const>(m_buffer);
+  }
+
+  hal::usize driver_receive_count() override
+  {
+    return m_count;
+  }
+
+  std::vector<hal::byte> m_buffer;
+  hal::usize m_count = 0;
+};
 }  // namespace test
