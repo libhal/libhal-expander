@@ -42,6 +42,19 @@ namespace hal::expander {
  * auto sample = tla2528.get_adc_reading(0);
  * ```
  *
+ * The pins can also be used through the generic interfaces: `tla2528::adc` is a
+ * `hal::adc16`, and `tla2528::input_pin` and `tla2528::output_pin` are a
+ * `hal::input_pin` and a `hal::output_pin`. Each is built from the chip and a
+ * pin, sets the pin's mode, and holds the pin until it is destroyed. A pin
+ * can't be held by two at once, or used with `set_pin_mode()` while held:
+ *
+ * ```cpp
+ * hal::expander::tla2528 chip(i2c);
+ * hal::expander::tla2528::adc sensor(chip, 0);
+ * hal::expander::tla2528::output_pin led(chip, 7);
+ * led.level(sensor.read() > 0x8000);
+ * ```
+ *
  * Every function below throws what `hal::i2c::transaction()` throws:
  * `hal::no_such_device` if the chip doesn't acknowledge its address,
  * `hal::broken_pipe`, `hal::io_error`, `hal::timed_out`,
@@ -90,6 +103,8 @@ public:
    * @param p_mode - the new mode
    * @param p_pin - the pin, 0 to 7
    * @throws hal::argument_out_of_domain - if `p_pin` is above 7
+   * @throws hal::device_or_resource_busy - if an `adc`, `input_pin` or
+   * `output_pin` holds the pin
    */
   void set_pin_mode(pin_mode p_mode, hal::byte p_pin);
 
@@ -159,8 +174,131 @@ public:
    */
   [[nodiscard]] hal::u16 get_adc_reading(hal::byte p_pin);
 
+  /**
+   * @brief One analog input pin of a TLA2528, as a `hal::adc16`
+   *
+   * Sets the pin to an analog input, and holds it until destroyed.
+   */
+  class adc final : public hal::adc16
+  {
+  public:
+    /**
+     * @brief Make a pin an analog input
+     *
+     * @param p_chip - the chip. It must outlive the adc.
+     * @param p_pin - the pin, 0 to 7
+     * @throws hal::argument_out_of_domain - if `p_pin` is above 7
+     * @throws hal::device_or_resource_busy - if another `adc`, `input_pin` or
+     * `output_pin` holds the pin
+     */
+    adc(hal::ref<tla2528> p_chip [[clang::lifetimebound]], hal::byte p_pin);
+    adc(adc const&) = delete;
+    adc& operator=(adc const&) = delete;
+    adc(adc&&) = delete;
+    adc& operator=(adc&&) = delete;
+    ~adc();
+
+  private:
+    hal::u16 driver_read() override;
+
+    hal::ref<tla2528> m_chip;
+    hal::byte m_pin;
+  };
+
+  /**
+   * @brief One digital input pin of a TLA2528, as a `hal::input_pin`
+   *
+   * Sets the pin to a digital input, and holds it until destroyed. The chip
+   * has no pull resistors.
+   */
+  class input_pin final : public hal::input_pin
+  {
+  public:
+    /**
+     * @brief Make a pin a digital input
+     *
+     * @param p_chip - the chip. It must outlive the pin.
+     * @param p_pin - the pin, 0 to 7
+     * @param p_settings - the resistor must be `hal::pin_resistor::none`
+     * @throws hal::operation_not_supported - if the settings ask for a pull
+     * resistor
+     * @throws hal::argument_out_of_domain - if `p_pin` is above 7
+     * @throws hal::device_or_resource_busy - if another `adc`, `input_pin` or
+     * `output_pin` holds the pin
+     */
+    input_pin(hal::ref<tla2528> p_chip [[clang::lifetimebound]],
+              hal::byte p_pin,
+              hal::pin_settings const& p_settings = {
+                .resistor = hal::pin_resistor::none });
+    input_pin(input_pin const&) = delete;
+    input_pin& operator=(input_pin const&) = delete;
+    input_pin(input_pin&&) = delete;
+    input_pin& operator=(input_pin&&) = delete;
+    // The interface's destructor is protected and not virtual, and this class
+    // has the same name, so clang-tidy reads this as hiding it. It doesn't.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
+    ~input_pin();
+
+  private:
+    void driver_configure(hal::pin_settings const& p_settings) override;
+    bool driver_level() override;
+
+    hal::ref<tla2528> m_chip;
+    hal::byte m_pin;
+  };
+
+  /**
+   * @brief One digital output pin of a TLA2528, as a `hal::output_pin`
+   *
+   * Sets the pin to a digital output, and holds it until destroyed. The pin
+   * is push-pull unless `open_drain` is set. The chip has no pull resistors.
+   *
+   * `level()` reads the output register for push-pull pins and the physical
+   * input level for open-drain pins. The output level is never cached.
+   */
+  class output_pin final : public hal::output_pin
+  {
+  public:
+    /**
+     * @brief Make a pin a digital output
+     *
+     * @param p_chip - the chip. It must outlive the pin.
+     * @param p_pin - the pin, 0 to 7
+     * @param p_settings - the resistor must be `hal::pin_resistor::none`
+     * @throws hal::operation_not_supported - if the settings ask for a pull
+     * resistor
+     * @throws hal::argument_out_of_domain - if `p_pin` is above 7
+     * @throws hal::device_or_resource_busy - if another `adc`, `input_pin` or
+     * `output_pin` holds the pin
+     */
+    output_pin(hal::ref<tla2528> p_chip [[clang::lifetimebound]],
+               hal::byte p_pin,
+               hal::pin_settings const& p_settings = {
+                 .resistor = hal::pin_resistor::none });
+    output_pin(output_pin const&) = delete;
+    output_pin& operator=(output_pin const&) = delete;
+    output_pin(output_pin&&) = delete;
+    output_pin& operator=(output_pin&&) = delete;
+    // The interface's destructor is protected and not virtual, and this class
+    // has the same name, so clang-tidy reads this as hiding it. It doesn't.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
+    ~output_pin();
+
+  private:
+    void driver_configure(hal::pin_settings const& p_settings) override;
+    bool driver_level() override;
+    void driver_level(bool p_high) override;
+
+    hal::ref<tla2528> m_chip;
+    hal::byte m_pin;
+  };
+
 private:
   void throw_if_invalid_pin(hal::byte p_pin);
+  void throw_if_claimed(hal::byte p_pin);
+  void claim(hal::byte p_pin);
+  void release(hal::byte p_pin);
+  void configure_pin(pin_mode p_mode, hal::byte p_pin);
   void select_analog_pin(hal::byte p_pin);
 
   hal::ref<hal::i2c> m_i2c;
@@ -168,5 +306,7 @@ private:
   /// The pin the chip converts, to skip writing it again. `pin_count` while
   /// unknown.
   hal::byte m_selected_pin = pin_count;
+  /// The pins that an `adc`, `input_pin` or `output_pin` holds, one bit each
+  hal::byte m_claimed = 0;
 };
 }  // namespace hal::expander

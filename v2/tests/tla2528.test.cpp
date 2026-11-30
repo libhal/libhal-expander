@@ -348,6 +348,238 @@ void adc_test()
         [&] { static_cast<void>(chip.get_adc_reading(1)); }));
     };
 }
+
+void claim_test()
+{
+  using namespace boost::ut;
+  using hal::expander::tla2528;
+
+  "an adapter holds its pin until it is destroyed"_test = []() {
+    // Setup
+    test::fake_i2c i2c;
+    tla2528 chip(i2c);
+
+    {
+      tla2528::adc sensor(chip, 2);
+
+      // Exercise and verify: the pin is taken
+      expect(throws<hal::device_or_resource_busy>(
+        [&] { tla2528::adc again(chip, 2); }));
+      expect(throws<hal::device_or_resource_busy>(
+        [&] { tla2528::input_pin again(chip, 2); }));
+      expect(throws<hal::device_or_resource_busy>(
+        [&] { tla2528::output_pin again(chip, 2); }));
+      expect(throws<hal::device_or_resource_busy>(
+        [&] { chip.set_pin_mode(pin_mode::input_pin, 2); }));
+
+      // Other pins are free
+      expect(nothrow([&] { tla2528::input_pin other(chip, 3); }));
+    }
+
+    // Exercise and verify: it was released
+    expect(nothrow([&] { tla2528::output_pin reuse(chip, 2); }));
+    expect(nothrow([&] { chip.set_pin_mode(pin_mode::adc, 2); }));
+  };
+
+  "a rejected adapter touches nothing and holds nothing"_test = []() {
+    // Setup
+    test::fake_i2c i2c;
+    tla2528 chip(i2c);
+    tla2528::input_pin held(chip, 1);
+    auto const calls = i2c.calls.size();
+
+    // Exercise and verify
+    expect(throws<hal::device_or_resource_busy>(
+      [&] { tla2528::adc again(chip, 1); }));
+    expect(throws<hal::argument_out_of_domain>(
+      [&] { tla2528::adc past_the_end(chip, 8); }));
+    expect(throws<hal::operation_not_supported>([&] {
+      tla2528::output_pin pulled(
+        chip, 4, { .resistor = hal::pin_resistor::pull_up });
+    }));
+    expect(that % calls == i2c.calls.size());
+    expect(nothrow([&] { tla2528::adc free(chip, 4); }));
+  };
+}
+
+void adc_adapter_test()
+{
+  using namespace boost::ut;
+  using hal::expander::tla2528;
+
+  "adc makes the pin an analog input and reads it"_test = []() {
+    // Setup
+    test::fake_i2c i2c;
+    i2c.read_queue = { 0xFF, 0xF0 };
+    tla2528 chip(i2c);
+
+    // Exercise
+    tla2528::adc sensor(chip, 5);
+    auto const sample = sensor.read();
+
+    // Verify
+    expect(that % 0xFFFF == sample);
+    expect(wires(i2c) ==
+           std::vector{ writes({ clear_bits, pin_cfg, 0x20 }),
+                        writes({ write_register, channel_sel, 5 }),
+                        wire{ .written = {}, .read_size = 2 } });
+  };
+}
+
+void input_adapter_test()
+{
+  using namespace boost::ut;
+  using hal::expander::tla2528;
+
+  "input_pin makes the pin a digital input and reads its level"_test = []() {
+    // Setup
+    test::fake_i2c i2c;
+    i2c.read_queue = { 0b0000'0100 };
+    tla2528 chip(i2c);
+
+    // Exercise
+    tla2528::input_pin pin(chip, 2);
+    auto const level = pin.level();
+
+    // Verify
+    expect(that % true == level);
+    expect(wires(i2c) ==
+           std::vector{
+             writes({ set_bits, pin_cfg, 0b100 }),
+             writes({ clear_bits, gpio_cfg, 0b100 }),
+             wire{ .written = { read_register, gpi_value }, .read_size = 1 } });
+  };
+
+  "input_pin only accepts no resistor"_test = []() {
+    // Setup
+    test::fake_i2c i2c;
+    tla2528 chip(i2c);
+    tla2528::input_pin pin(chip, 0);
+
+    // Exercise and verify
+    expect(
+      nothrow([&] { pin.configure({ .resistor = hal::pin_resistor::none }); }));
+    expect(throws<hal::operation_not_supported>(
+      [&] { pin.configure({ .resistor = hal::pin_resistor::pull_up }); }));
+    expect(throws<hal::operation_not_supported>(
+      [&] { pin.configure({ .resistor = hal::pin_resistor::pull_down }); }));
+    // The default settings of hal::pin_settings pull up, which the chip can't
+    // do
+    expect(throws<hal::operation_not_supported>(
+      [&] { tla2528::input_pin other(chip, 1, hal::pin_settings{}); }));
+  };
+}
+
+void output_adapter_test()
+{
+  using namespace boost::ut;
+  using hal::expander::tla2528;
+
+  "output_pin makes the pin push-pull without reading its level"_test = []() {
+    // Setup
+    test::fake_i2c i2c;
+    tla2528 chip(i2c);
+
+    // Exercise
+    tla2528::output_pin pin(chip, 6);
+
+    // Verify
+    expect(wires(i2c) == std::vector{ writes({ set_bits, gpo_drive_cfg, 0x40 }),
+                                      writes({ set_bits, pin_cfg, 0x40 }),
+                                      writes({ set_bits, gpio_cfg, 0x40 }) });
+  };
+
+  "output_pin with open_drain clears the drive bit"_test = []() {
+    // Setup
+    test::fake_i2c i2c;
+    tla2528 chip(i2c);
+
+    // Exercise
+    tla2528::output_pin pin(
+      chip, 6, { .resistor = hal::pin_resistor::none, .open_drain = true });
+
+    // Verify
+    expect(wires(i2c)[0] == writes({ clear_bits, gpo_drive_cfg, 0x40 }));
+  };
+
+  "output_pin starts at the level its output register has"_test = []() {
+    // Setup
+    test::fake_i2c i2c;
+    i2c.read_queue = { 0b0100'0000, 0b0100'0000, 0b0100'0000, 0x00 };
+    tla2528 chip(i2c);
+    tla2528 other(i2c);
+
+    // Exercise
+    tla2528::output_pin high(chip, 6);
+    auto const calls = i2c.calls.size();
+    auto const level = high.level();
+
+    // Verify: the level is read from the chip, without changing its output
+    expect(that % true == level);
+    expect(that % (calls + 2) == i2c.calls.size());
+    tla2528::output_pin low(other, 6);
+    expect(that % false == low.level());
+  };
+
+  "output_pin's level() reads the push-pull output register each time"_test =
+    []() {
+      // Setup
+      test::fake_i2c i2c;
+      tla2528 chip(i2c);
+      tla2528::output_pin pin(chip, 1);
+      auto const calls = i2c.calls.size();
+
+      // Exercise
+      i2c.read_queue = { 0b10, 0b10, 0b10, 0b00 };
+      pin.level(true);
+      auto const high = pin.level();
+      pin.level(false);
+      auto const low = pin.level();
+
+      // Verify: two writes and two reads per level query
+      expect(that % true == high);
+      expect(that % false == low);
+      expect(that % (calls + 6) == i2c.calls.size());
+      expect(wires(i2c)[calls] == writes({ set_bits, gpo_value, 0b10 }));
+      expect(wires(i2c)[calls + 3] == writes({ clear_bits, gpo_value, 0b10 }));
+    };
+
+  "output_pin's level() reads an open-drain pin's real level"_test = []() {
+    // Setup
+    test::fake_i2c i2c;
+    tla2528 chip(i2c);
+    tla2528::output_pin pin(
+      chip, 1, { .resistor = hal::pin_resistor::none, .open_drain = true });
+    pin.level(true);
+    i2c.read_queue = { 0b00 };
+
+    // Exercise: released high, but something holds the line low
+    auto const level = pin.level();
+
+    // Verify
+    expect(that % false == level);
+    expect(wires(i2c).back() ==
+           wire{ .written = { read_register, gpi_value }, .read_size = 1 });
+  };
+
+  "output_pin's configure() switches between push-pull and open-drain"_test =
+    []() {
+      // Setup
+      test::fake_i2c i2c;
+      tla2528 chip(i2c);
+      tla2528::output_pin pin(chip, 0);
+      auto const calls = i2c.calls.size();
+
+      // Exercise
+      pin.configure(
+        { .resistor = hal::pin_resistor::none, .open_drain = true });
+
+      // Verify
+      expect(wires(i2c)[calls] == writes({ clear_bits, gpo_drive_cfg, 1 }));
+      expect(throws<hal::operation_not_supported>(
+        [&] { pin.configure({ .resistor = hal::pin_resistor::pull_down }); }));
+    };
+}
 }  // namespace
 
 int main()
@@ -357,4 +589,8 @@ int main()
   output_test();
   input_test();
   adc_test();
+  claim_test();
+  adc_adapter_test();
+  input_adapter_test();
+  output_adapter_test();
 }

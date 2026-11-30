@@ -101,6 +101,12 @@ tla2528::tla2528(hal::ref<hal::i2c> p_i2c, hal::byte p_address)
 void tla2528::set_pin_mode(pin_mode p_mode, hal::byte p_pin)
 {
   throw_if_invalid_pin(p_pin);
+  throw_if_claimed(p_pin);
+  configure_pin(p_mode, p_pin);
+}
+
+void tla2528::configure_pin(pin_mode p_mode, hal::byte p_pin)
+{
   registers chip(*m_i2c, m_address);
   auto const mask = hal::bit_mask::from(p_pin).value<hal::byte>();
 
@@ -203,5 +209,122 @@ void tla2528::throw_if_invalid_pin(hal::byte p_pin)
   if (p_pin >= pin_count) {
     throw hal::argument_out_of_domain(this);
   }
+}
+
+void tla2528::throw_if_claimed(hal::byte p_pin)
+{
+  if ((m_claimed & (1U << p_pin)) != 0) {
+    throw hal::device_or_resource_busy(this);
+  }
+}
+
+void tla2528::claim(hal::byte p_pin)
+{
+  m_claimed |= (1U << p_pin);
+}
+
+void tla2528::release(hal::byte p_pin)
+{
+  m_claimed &= static_cast<hal::byte>(~(1U << p_pin));
+}
+
+tla2528::adc::adc(hal::ref<tla2528> p_chip, hal::byte p_pin)
+  : m_chip(p_chip)
+  , m_pin(p_pin)
+{
+  m_chip->throw_if_invalid_pin(p_pin);
+  m_chip->throw_if_claimed(p_pin);
+  m_chip->configure_pin(pin_mode::adc, p_pin);
+  m_chip->claim(p_pin);
+}
+
+tla2528::adc::~adc()
+{
+  m_chip->release(m_pin);
+}
+
+hal::u16 tla2528::adc::driver_read()
+{
+  return m_chip->get_adc_reading(m_pin);
+}
+
+namespace {
+void throw_if_resistor(hal::pin_settings const& p_settings, void const* p_pin)
+{
+  if (p_settings.resistor != hal::pin_resistor::none) {
+    throw hal::operation_not_supported(p_pin);
+  }
+}
+}  // namespace
+
+tla2528::input_pin::input_pin(hal::ref<tla2528> p_chip,
+                              hal::byte p_pin,
+                              hal::pin_settings const& p_settings)
+  : m_chip(p_chip)
+  , m_pin(p_pin)
+{
+  throw_if_resistor(p_settings, this);
+  m_chip->throw_if_invalid_pin(p_pin);
+  m_chip->throw_if_claimed(p_pin);
+  m_chip->configure_pin(pin_mode::input_pin, p_pin);
+  m_chip->claim(p_pin);
+}
+
+tla2528::input_pin::~input_pin()
+{
+  m_chip->release(m_pin);
+}
+
+void tla2528::input_pin::driver_configure(hal::pin_settings const& p_settings)
+{
+  throw_if_resistor(p_settings, this);
+}
+
+bool tla2528::input_pin::driver_level()
+{
+  return m_chip->get_input_pin(m_pin);
+}
+
+tla2528::output_pin::output_pin(hal::ref<tla2528> p_chip,
+                                hal::byte p_pin,
+                                hal::pin_settings const& p_settings)
+  : m_chip(p_chip)
+  , m_pin(p_pin)
+{
+  throw_if_resistor(p_settings, this);
+  m_chip->throw_if_invalid_pin(p_pin);
+  m_chip->throw_if_claimed(p_pin);
+  m_chip->configure_pin(p_settings.open_drain ? pin_mode::output_pin_open_drain
+                                              : pin_mode::output_pin_push_pull,
+                        p_pin);
+  m_chip->claim(p_pin);
+}
+
+tla2528::output_pin::~output_pin()
+{
+  m_chip->release(m_pin);
+}
+
+void tla2528::output_pin::driver_configure(hal::pin_settings const& p_settings)
+{
+  throw_if_resistor(p_settings, this);
+  m_chip->configure_pin(p_settings.open_drain ? pin_mode::output_pin_open_drain
+                                              : pin_mode::output_pin_push_pull,
+                        m_pin);
+}
+
+bool tla2528::output_pin::driver_level()
+{
+  auto const drive = registers(*m_chip->m_i2c, m_chip->m_address)
+                       .read(register_address::gpo_drive_cfg);
+  if ((drive & (1U << m_pin)) == 0) {
+    return m_chip->get_input_pin(m_pin);
+  }
+  return m_chip->get_output_pin_state(m_pin);
+}
+
+void tla2528::output_pin::driver_level(bool p_high)
+{
+  m_chip->set_output_pin(m_pin, p_high);
 }
 }  // namespace hal::expander
