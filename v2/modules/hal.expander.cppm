@@ -24,3 +24,4 @@ export module hal.expander;
 
 export import :pca9685;
 export import :tca9548a;
+export import :tla2528;

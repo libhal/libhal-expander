@@ -29,9 +29,11 @@ libhal_add_library(expander
         modules/hal.expander.cppm
         modules/pca9685.cppm
         modules/tca9548a.cppm
+        modules/tla2528.cppm
     SOURCES
         src/pca9685.cpp
         src/tca9548a.cpp
+        src/tla2528.cpp
 )
 
 target_link_libraries(expander
@@ -46,6 +48,7 @@ libhal_add_tests(expander
     TEST_NAMES
         pca9685
         tca9548a
+        tla2528
     MODULES
         tests/fake_i2c.cppm
     LINK_LIBRARIES
