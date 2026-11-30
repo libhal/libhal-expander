@@ -27,8 +27,10 @@ libhal_project_init()
 libhal_add_library(expander
     MODULES
         modules/hal.expander.cppm
+        modules/slcan.cppm
         modules/tca9548a.cppm
     SOURCES
+        src/slcan.cpp
         src/tca9548a.cpp
 )
 
@@ -42,6 +44,7 @@ libhal_apply_compile_options(expander)
 libhal_install_library(expander NAMESPACE libhal PACKAGE_NAME libhal-expander)
 libhal_add_tests(expander
     TEST_NAMES
+        slcan
         tca9548a
     MODULES
         tests/fake_i2c.cppm
