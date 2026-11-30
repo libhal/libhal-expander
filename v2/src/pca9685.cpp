@@ -46,7 +46,6 @@ constexpr auto output_enable_pin_state = hal::bit_mask::from<1, 0>();
 // and wins over ON_H's.
 constexpr hal::byte bytes_per_channel = 4;
 constexpr hal::byte full_on_or_off = 0b0001'0000;
-constexpr hal::u16 pwm_steps = 4096;
 
 // The oscillator is 25 MHz and drives a 12-bit counter, so the frequency is
 // 25 MHz / (4096 * (PRE_SCALE + 1)). The chip can't be set below 3.
@@ -84,16 +83,13 @@ constexpr hal::byte prescale_for(hal::u32 p_hertz)
 std::array<hal::byte, bytes_per_channel> registers_for(
   hal::upercent16 p_duty_cycle)
 {
-  auto const steps = hal::rescale<hal::u16>(
-    hal::scale<hal::u16>{ p_duty_cycle.value(), hal::upercent16::full },
-    hal::range<hal::u16>{ 0, pwm_steps });
-  if (steps == 0) {
+  if (p_duty_cycle.value() == 0) {
     return { 0, 0, 0, full_on_or_off };
   }
-  if (steps == pwm_steps) {
+  if (p_duty_cycle.value() == hal::upercent16::full) {
     return { 0, full_on_or_off, 0, 0 };
   }
-  auto const count = static_cast<hal::u32>(steps);
+  auto const count = static_cast<hal::u32>(p_duty_cycle.value()) >> (16U - 12U);
   return { 0,
            0,
            static_cast<hal::byte>(count & 0xFFU),
@@ -101,28 +97,26 @@ std::array<hal::byte, bytes_per_channel> registers_for(
 }
 }  // namespace
 
+pca9685::pca9685(hal::ref<hal::i2c> p_i2c, hal::byte p_address)
+  : pca9685(p_i2c, p_address, settings{})
+{
+}
+
 pca9685::pca9685(hal::ref<hal::i2c> p_i2c,
                  hal::byte p_address,
                  settings const& p_settings)
   : m_i2c(p_i2c)
   , m_address(p_address)
-  , m_settings(p_settings)
 {
   if (p_address < default_address or p_address > 0b111'1111) {
     throw hal::argument_out_of_domain(this);
   }
-
-  // Also the check that the chip is on the bus
-  constexpr std::array prescale_command{ prescale_register };
-  m_prescale =
-    hal::write_then_read<1>(*m_i2c, m_address, { prescale_command })[0];
 
   configure(p_settings);
 }
 
 void pca9685::configure(settings const& p_settings)
 {
-  m_settings = p_settings;
   auto const mode2 =
     hal::bit_value<hal::byte>(0)
       .insert<invert_logic>(hal::byte{ p_settings.invert_outputs })
@@ -136,7 +130,7 @@ void pca9685::configure(settings const& p_settings)
   // MODE2 first, and each register on its own: the chip may not have
   // auto increment on yet.
   hal::write(*m_i2c, m_address, { std::array{ mode2_register, mode2 } });
-  set_sleep(m_settings.sleep);
+  set_sleep(p_settings.sleep);
 }
 
 void pca9685::set_sleep(bool p_sleep)
@@ -157,8 +151,7 @@ void pca9685::wake_up()
   // went to sleep start again once RESTART is written. Writing it to a chip
   // that wasn't running does nothing.
   hal::sleep_for(oscillator_start_time);
-  auto const mode1 =
-    hal::bit_value<hal::byte>(0).set<restart>().set<auto_increment>().get();
+  auto const mode1 = hal::byte{ 0 } | restart | auto_increment;
   hal::write(*m_i2c, m_address, { std::array{ mode1_register, mode1 } });
 }
 
@@ -172,16 +165,22 @@ void pca9685::driver_frequency(hal::hertz p_frequency)
   auto const hertz = p_frequency.numerical_value_in(hal::hertz::unit);
   auto const prescale = prescale_for(hertz);
 
+  auto const mode1 = hal::write_then_read<1>(
+    *m_i2c, m_address, { std::array{ mode1_register } })[0];
+  auto const was_asleep = hal::bit_is_set<sleep_mode>(mode1);
+
   // PRE_SCALE can only be written while the chip sleeps
   set_sleep(true);
   hal::write(*m_i2c, m_address, { std::array{ prescale_register, prescale } });
-  m_prescale = prescale;
-  set_sleep(m_settings.sleep);
+  set_sleep(was_asleep);
 }
 
 hal::hertz pca9685::driver_read_frequency()
 {
-  return frequency_of(m_prescale) * mp_units::si::unit_symbols::Hz;
+  using namespace mp_units::si::unit_symbols;
+  auto const prescale = hal::write_then_read<1>(
+    *m_i2c, m_address, { std::array{ prescale_register } })[0];
+  return frequency_of(prescale) * Hz;
 }
 
 void pca9685::driver_duty_cycle(hal::u8 p_channel, hal::upercent16 p_duty_cycle)

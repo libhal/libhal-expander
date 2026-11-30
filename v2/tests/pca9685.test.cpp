@@ -27,12 +27,6 @@ using namespace mp_units::si::unit_symbols;
 
 constexpr hal::byte address = hal::expander::pca9685::default_address;
 
-/// A chip that has just powered up: PRE_SCALE is 0x1E
-void power_up(test::fake_i2c& p_i2c, hal::byte p_prescale = 0x1E)
-{
-  p_i2c.read_queue = { p_prescale };
-}
-
 /// The transactions after the constructor's
 std::vector<test::i2c_call> after(test::fake_i2c const& p_i2c,
                                   std::size_t p_skip)
@@ -53,33 +47,28 @@ void constructor_test()
   using namespace boost::ut;
   using hal::expander::pca9685;
 
-  "pca9685() reads the frequency, then writes MODE2 and MODE1"_test = []() {
+  "pca9685() writes MODE2 and MODE1"_test = []() {
     // Setup
     test::waiter_guard waiter;
     test::fake_i2c i2c;
-    power_up(i2c);
 
     // Exercise
     pca9685 pwm(i2c);
 
     // Verify
-    expect(that % 4U == i2c.calls.size());
-    // PRE_SCALE read
-    expect(that % bytes{ 0xFE } == i2c.calls[0].written);
-    expect(that % 1U == i2c.calls[0].read_size);
+    expect(that % 3U == i2c.calls.size());
     // MODE2: totem pole outputs, nothing else
-    expect(wrote(i2c.calls[1], { 0x01, 0b0000'0100 }));
+    expect(wrote(i2c.calls[0], { 0x01, 0b0000'0100 }));
     // MODE1: auto increment, awake
-    expect(wrote(i2c.calls[2], { 0x00, 0b0010'0000 }));
+    expect(wrote(i2c.calls[1], { 0x00, 0b0010'0000 }));
     // After the oscillator starts: RESTART
-    expect(wrote(i2c.calls[3], { 0x00, 0b1010'0000 }));
+    expect(wrote(i2c.calls[2], { 0x00, 0b1010'0000 }));
   };
 
   "pca9685() waits for the oscillator"_test = []() {
     // Setup
     test::waiter_guard waiter;
     test::fake_i2c i2c;
-    power_up(i2c);
 
     // Exercise
     pca9685 pwm(i2c);
@@ -94,14 +83,13 @@ void constructor_test()
       // Setup
       test::waiter_guard waiter;
       test::fake_i2c i2c;
-      power_up(i2c);
 
       // Exercise
       pca9685 pwm(i2c, address, { .sleep = true });
 
       // Verify
-      expect(that % 3U == i2c.calls.size());
-      expect(wrote(i2c.calls[2], { 0x00, 0b0011'0000 }));
+      expect(that % 2U == i2c.calls.size());
+      expect(wrote(i2c.calls[1], { 0x00, 0b0011'0000 }));
       expect(that % true == test::installed_waiter.sleeps.empty());
     };
 
@@ -109,7 +97,6 @@ void constructor_test()
     // Setup
     test::waiter_guard waiter;
     test::fake_i2c i2c;
-    power_up(i2c);
 
     // Exercise
     pca9685 pwm(
@@ -121,7 +108,7 @@ void constructor_test()
         .pin_disabled_state = pca9685::disabled_pin_state::set_high });
 
     // Verify: INVRT, OCH, no OUTDRV, OUTNE = 01
-    expect(wrote(i2c.calls[1], { 0x01, 0b0001'1001 }));
+    expect(wrote(i2c.calls[0], { 0x01, 0b0001'1001 }));
   };
 
   "pca9685() encodes the disabled pin states"_test = []() {
@@ -134,13 +121,12 @@ void constructor_test()
 
     for (auto const& [state, bits] : expected) {
       test::fake_i2c i2c;
-      power_up(i2c);
 
       // Exercise
       pca9685 pwm(i2c, address, { .pin_disabled_state = state });
 
       // Verify: OUTDRV stays set
-      expect(wrote(i2c.calls[1],
+      expect(wrote(i2c.calls[0],
                    { 0x01, static_cast<hal::byte>(0b0000'0100U | bits) }));
     }
   };
@@ -152,7 +138,7 @@ void constructor_test()
     // Exercise and verify
     for (hal::byte test_address : { 0x40, 0x41, 0x70, 0x7F }) {
       test::fake_i2c i2c;
-      power_up(i2c);
+
       expect(nothrow([&] { pca9685 pwm(i2c, test_address); }));
       expect(that % test_address == i2c.calls[0].address);
     }
@@ -184,10 +170,11 @@ void frequency_test()
     // Setup
     test::waiter_guard waiter;
     test::fake_i2c i2c;
-    power_up(i2c, 0x1E);
+
     pca9685 pwm(i2c);
 
     // Exercise
+    i2c.read_queue = { 0x1E };
     auto const frequency = pwm.frequency();
 
     // Verify: 25 MHz / (4096 * 31), which the datasheet calls 200 Hz
@@ -200,7 +187,7 @@ void frequency_test()
       // Setup
       test::waiter_guard waiter;
       test::fake_i2c i2c;
-      power_up(i2c);
+
       pca9685 pwm(i2c);
       auto const before = i2c.calls.size();
       test::installed_waiter.sleeps.clear();
@@ -210,12 +197,14 @@ void frequency_test()
 
       // Verify: round(25 MHz / (4096 * 50)) - 1 = 121
       auto const calls = after(i2c, before);
-      expect(that % 4U == calls.size());
-      expect(wrote(calls[0], { 0x00, 0b0011'0000 }));
-      expect(wrote(calls[1], { 0xFE, 121 }));
-      expect(wrote(calls[2], { 0x00, 0b0010'0000 }));
-      expect(wrote(calls[3], { 0x00, 0b1010'0000 }));
+      expect(that % 5U == calls.size());
+      expect(that % bytes{ 0x00 } == calls[0].written);
+      expect(wrote(calls[1], { 0x00, 0b0011'0000 }));
+      expect(wrote(calls[2], { 0xFE, 121 }));
+      expect(wrote(calls[3], { 0x00, 0b0010'0000 }));
+      expect(wrote(calls[4], { 0x00, 0b1010'0000 }));
       expect(that % 1U == test::installed_waiter.sleeps.size());
+      i2c.read_queue = { 121 };
       expect(that % 50U == pwm.frequency().numerical_value_in(Hz));
     };
 
@@ -223,18 +212,19 @@ void frequency_test()
     // Setup
     test::waiter_guard waiter;
     test::fake_i2c i2c;
-    power_up(i2c);
+
     pca9685 pwm(i2c, address, { .sleep = true });
     auto const before = i2c.calls.size();
 
     // Exercise
+    i2c.read_queue = { 0x10 };
     pwm.frequency(1000 * Hz);
 
     // Verify: round(25 MHz / (4096 * 1000)) - 1 = 5
     auto const calls = after(i2c, before);
-    expect(that % 3U == calls.size());
-    expect(wrote(calls[1], { 0xFE, 5 }));
-    expect(wrote(calls[2], { 0x00, 0b0011'0000 }));
+    expect(that % 4U == calls.size());
+    expect(wrote(calls[2], { 0xFE, 5 }));
+    expect(wrote(calls[3], { 0x00, 0b0011'0000 }));
     expect(that % true == test::installed_waiter.sleeps.empty());
   };
 
@@ -242,13 +232,14 @@ void frequency_test()
     // Setup
     test::waiter_guard waiter;
     test::fake_i2c i2c;
-    power_up(i2c);
+
     pca9685 pwm(i2c);
 
     // Exercise and verify: below 24 Hz and above 1526 Hz are clamped
     // 24 Hz is PRE_SCALE 253; the chip's own limit is 255, which is 23.8 Hz
     pwm.frequency(1 * Hz);
     expect(that % 253 == i2c.calls[i2c.calls.size() - 3].written[1]);
+    i2c.read_queue = { 253 };
     expect(that % 24U == pwm.frequency().numerical_value_in(Hz));
 
     pwm.frequency(0 * Hz);
@@ -256,6 +247,7 @@ void frequency_test()
 
     pwm.frequency(100'000 * Hz);
     expect(that % 3 == i2c.calls[i2c.calls.size() - 3].written[1]);
+    i2c.read_queue = { 3 };
     expect(that % 1526U == pwm.frequency().numerical_value_in(Hz));
 
     pwm.frequency(4'000'000'000U * Hz);
@@ -272,7 +264,7 @@ void duty_cycle_test()
     // Setup
     test::waiter_guard waiter;
     test::fake_i2c i2c;
-    power_up(i2c);
+
     pca9685 pwm(i2c);
 
     // Exercise and verify
@@ -283,7 +275,7 @@ void duty_cycle_test()
     // Setup
     test::waiter_guard waiter;
     test::fake_i2c i2c;
-    power_up(i2c);
+
     pca9685 pwm(i2c);
     auto const before = i2c.calls.size();
 
@@ -300,7 +292,7 @@ void duty_cycle_test()
     // Setup
     test::waiter_guard waiter;
     test::fake_i2c i2c;
-    power_up(i2c);
+
     pca9685 pwm(i2c);
 
     // Exercise
@@ -314,7 +306,7 @@ void duty_cycle_test()
     // Setup
     test::waiter_guard waiter;
     test::fake_i2c i2c;
-    power_up(i2c);
+
     pca9685 pwm(i2c);
 
     // Exercise
@@ -324,54 +316,55 @@ void duty_cycle_test()
     expect(wrote(i2c.calls.back(), { 0x42, 0x00, 0x10, 0x00, 0x00 }));
   };
 
-  "duty_cycle() rounds to the nearest of 4096 steps"_test = []() {
-    // Setup
-    test::waiter_guard waiter;
-    test::fake_i2c i2c;
-    power_up(i2c);
-    pca9685 pwm(i2c);
-    auto const channel = pwm.channels()[1];
-    using hal::upercent16;
+  "duty_cycle() uses the upper 12 bits and reserves full on for 100%"_test =
+    []() {
+      // Setup
+      test::waiter_guard waiter;
+      test::fake_i2c i2c;
 
-    struct step
-    {
-      hal::u16 duty;
-      std::array<hal::byte, 4> registers;
+      pca9685 pwm(i2c);
+      auto const channel = pwm.channels()[1];
+      using hal::upercent16;
+
+      struct step
+      {
+        hal::u16 duty;
+        std::array<hal::byte, 4> registers;
+      };
+      constexpr hal::u16 max = hal::upercent16::full;
+      std::array<step, 5> const steps{ {
+        // A nonzero value below one count stays a zero-count pulse
+        { .duty = 1, .registers = { 0x00, 0x00, 0x00, 0x00 } },
+        // 1.0002 steps
+        { .duty = 16, .registers = { 0x00, 0x00, 0x01, 0x00 } },
+        // 2047.97 steps
+        { .duty = max / 2, .registers = { 0x00, 0x00, 0xFF, 0x07 } },
+        // 4094.9 steps
+        { .duty = max - 16, .registers = { 0x00, 0x00, 0xFE, 0x0F } },
+        // Below full scale must remain a pulse
+        { .duty = max - 1, .registers = { 0x00, 0x00, 0xFF, 0x0F } },
+      } };
+
+      for (auto const& step : steps) {
+        // Exercise
+        channel.duty_cycle(upercent16{ step.duty });
+
+        // Verify
+        expect(wrote(i2c.calls.back(),
+                     { 0x0A,
+                       step.registers[0],
+                       step.registers[1],
+                       step.registers[2],
+                       step.registers[3] }))
+          << "duty" << step.duty;
+      }
     };
-    constexpr hal::u16 max = hal::upercent16::full;
-    std::array<step, 5> const steps{ {
-      // Under half a step: off
-      { .duty = 1, .registers = { 0x00, 0x00, 0x00, 0x10 } },
-      // 1.0002 steps
-      { .duty = 16, .registers = { 0x00, 0x00, 0x01, 0x00 } },
-      // 2047.97 steps
-      { .duty = max / 2, .registers = { 0x00, 0x00, 0x00, 0x08 } },
-      // 4094.9 steps
-      { .duty = max - 16, .registers = { 0x00, 0x00, 0xFF, 0x0F } },
-      // 4095.94 steps: on
-      { .duty = max - 1, .registers = { 0x00, 0x10, 0x00, 0x00 } },
-    } };
-
-    for (auto const& step : steps) {
-      // Exercise
-      channel.duty_cycle(upercent16{ step.duty });
-
-      // Verify
-      expect(wrote(i2c.calls.back(),
-                   { 0x0A,
-                     step.registers[0],
-                     step.registers[1],
-                     step.registers[2],
-                     step.registers[3] }))
-        << "duty" << step.duty;
-    }
-  };
 
   "duty_cycles() sets consecutive channels in one transaction"_test = []() {
     // Setup
     test::waiter_guard waiter;
     test::fake_i2c i2c;
-    power_up(i2c);
+
     pca9685 pwm(i2c);
     auto const before = i2c.calls.size();
     std::array<hal::upercent16, 3> const duty_cycles{ 0.0f, 0.25f, 1.0f };
@@ -402,7 +395,7 @@ void duty_cycle_test()
     // Setup
     test::waiter_guard waiter;
     test::fake_i2c i2c;
-    power_up(i2c);
+
     pca9685 pwm(i2c);
     auto const before = i2c.calls.size();
     std::array<hal::upercent16, 16> duty_cycles{};

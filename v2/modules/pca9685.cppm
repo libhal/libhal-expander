@@ -20,41 +20,6 @@ import hal;
 
 namespace hal::expander {
 /**
- * @brief What the outputs do while the OE pin is high (outputs disabled)
- */
-export enum class pca9685_disabled_pin_state : hal::byte {
-  /// Every output is low
-  set_low = 0b00,
-  /// Every output is high. If the outputs are open collector, which is
-  /// `totem_pole_output = false`, they are high-impedance instead.
-  set_high = 0b01,
-  /// Every output is high-impedance
-  set_high_z = 0b10,
-};
-
-/**
- * @brief Chip settings that the PWM interface doesn't cover
- */
-export struct pca9685_settings
-{
-  /// Invert every output
-  bool invert_outputs = false;
-  /// Apply new duty cycles when the chip acknowledges the last byte of a
-  /// channel (4 bytes) instead of at the STOP that ends the transaction.
-  /// Leave it off so that setting several channels in one call changes them
-  /// together.
-  bool output_changes_on_i2c_acknowledge = false;
-  /// Drive the outputs both high and low (totem pole). If false, they are
-  /// open collector.
-  bool totem_pole_output = true;
-  /// Put the chip to sleep, which turns its oscillator and every output off
-  bool sleep = false;
-  /// What the outputs do while the OE pin is high
-  pca9685_disabled_pin_state pin_disabled_state =
-    pca9685_disabled_pin_state::set_low;
-};
-
-/**
  * @brief PCA9685 driver: 16 channel, 12-bit PWM generator over I2C
  *
  * Implements `hal::pwm16`. Its sixteen channels, 0 to 15, are the chip's
@@ -62,7 +27,7 @@ export struct pca9685_settings
  *
  * - One frequency for every channel: 24 Hz to 1526 Hz, from the chip's 25 MHz
  *   oscillator. The chip powers up at about 200 Hz.
- * - 12-bit duty cycle. A `hal::upercent16` is rounded to the nearest of 4096
+ * - 12-bit duty cycle. A `hal::upercent16` uses the upper 12 bits for 4096
  *   steps. 0% holds the output low and 100% holds it high, with no glitch.
  * - Every output starts low. Whether it is pushed or pulled, inverted, or
  *   goes high-impedance when the OE pin is high, is set by `settings`.
@@ -71,7 +36,8 @@ export struct pca9685_settings
  *
  * ```cpp
  * hal::expander::pca9685 pca9685(i2c);
- * pca9685.frequency(50 * mp_units::si::unit_symbols::Hz);
+ * using namespace mp_units::si::unit_symbols;
+ * pca9685.frequency(50 * Hz);
  * pca9685.channels()[0].duty_cycle(0.075f);  // 7.5%
  * ```
  *
@@ -91,23 +57,51 @@ export struct pca9685_settings
 export class pca9685 final : public hal::pwm16
 {
 public:
+  /**
+   * @brief What the outputs do while the OE pin is high (outputs disabled)
+   */
+  enum class disabled_pin_state : hal::byte
+  {
+    /// Every output is low
+    set_low = 0b00,
+    /// Every output is high. If the outputs are open collector, which is
+    /// `totem_pole_output = false`, they are high-impedance instead.
+    set_high = 0b01,
+    /// Every output is high-impedance
+    set_high_z = 0b10,
+  };
+
+  /**
+   * @brief Chip settings that the PWM interface doesn't cover
+   */
+  struct settings
+  {
+    /// Invert every output
+    bool invert_outputs = false;
+    /// Apply new duty cycles when the chip acknowledges the last byte of a
+    /// channel (4 bytes) instead of at the STOP that ends the transaction.
+    /// Leave it off so that setting several channels in one call changes them
+    /// together.
+    bool output_changes_on_i2c_acknowledge = false;
+    /// Drive the outputs both high and low (totem pole). If false, they are
+    /// open collector.
+    bool totem_pole_output = true;
+    /// Put the chip to sleep, which turns its oscillator and every output off
+    bool sleep = false;
+    /// What the outputs do while the OE pin is high
+    disabled_pin_state pin_disabled_state = disabled_pin_state::set_low;
+  };
+
   /// The number of PWM outputs
   static constexpr hal::byte channel_count = 16;
 
   /// Address with all six address pins (A0 to A5) tied to ground
   static constexpr hal::byte default_address = 0b100'0000;
 
-  /// What the outputs do while the OE pin is high
-  using disabled_pin_state = pca9685_disabled_pin_state;
-
-  /// Chip settings that the PWM interface doesn't cover
-  using settings = pca9685_settings;
-
   /**
    * @brief Create a driver for a PCA9685 and configure the chip
    *
-   * Writes the chip's mode registers, and reads its frequency, which is
-   * whatever it was last set to: about 200 Hz after a power-up. If `p_settings`
+   * Writes the chip's mode registers. If `p_settings`
    * doesn't ask for sleep, the chip wakes, which takes 500 us.
    *
    * @param p_i2c - the bus the chip is on. It must outlive the driver.
@@ -126,14 +120,17 @@ public:
    * is still running.
    */
   explicit pca9685(hal::ref<hal::i2c> p_i2c [[clang::lifetimebound]],
-                   hal::byte p_address = default_address,
-                   settings const& p_settings = {});
+                   hal::byte p_address = default_address);
+
+  /// Construct with explicit chip settings.
+  pca9685(hal::ref<hal::i2c> p_i2c [[clang::lifetimebound]],
+          hal::byte p_address,
+          settings const& p_settings);
 
   /**
    * @brief Change the chip's settings
    *
-   * The settings are kept, and restored after the chip is put to sleep to
-   * change its frequency. Waking the chip takes 500 us.
+   * The mode registers are written directly. Waking the chip takes 500 us.
    *
    * @param p_settings - the settings to use from now on
    * @throws hal::no_such_device - if the chip doesn't acknowledge its address.
@@ -164,7 +161,5 @@ private:
 
   hal::ref<hal::i2c> m_i2c;
   hal::byte m_address;
-  settings m_settings;
-  hal::byte m_prescale = 0;
 };
 }  // namespace hal::expander
