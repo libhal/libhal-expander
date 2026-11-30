@@ -38,8 +38,8 @@ namespace hal::expander {
  * hal::expander::tla2528 tla2528(i2c);
  * tla2528.set_pin_mode(hal::expander::tla2528::pin_mode::output_pin_push_pull,
  *                      7);
- * tla2528.set_output_pin(7, true);
- * auto sample = tla2528.get_adc_reading(0);
+ * tla2528.output_level(7, true);
+ * auto sample = tla2528.adc_reading(0);
  * ```
  *
  * The pins can also be used through the generic interfaces: `tla2528::adc` is a
@@ -118,14 +118,14 @@ public:
    * @param p_high - true for high, false for low
    * @throws hal::argument_out_of_domain - if `p_pin` is above 7
    */
-  void set_output_pin(hal::byte p_pin, bool p_high);
+  void output_level(hal::byte p_pin, bool p_high);
 
   /**
    * @brief Set the level of every output pin at once
    *
    * @param p_values - bit N is pin N's level: 1 is high and 0 is low
    */
-  void set_output_bus(hal::byte p_values);
+  void output_levels(hal::byte p_values);
 
   /**
    * @brief Read the level that an output pin was set to
@@ -134,14 +134,14 @@ public:
    * @return bool - true if the pin's output register is high
    * @throws hal::argument_out_of_domain - if `p_pin` is above 7
    */
-  [[nodiscard]] bool get_output_pin_state(hal::byte p_pin);
+  [[nodiscard]] bool output_level(hal::byte p_pin);
 
   /**
    * @brief Read the levels that every output pin was set to
    *
    * @return hal::byte - bit N is pin N's output register
    */
-  [[nodiscard]] hal::byte get_output_bus_state();
+  [[nodiscard]] hal::byte output_levels();
 
   /**
    * @brief Read the level on a pin
@@ -151,14 +151,14 @@ public:
    * input.
    * @throws hal::argument_out_of_domain - if `p_pin` is above 7
    */
-  [[nodiscard]] bool get_input_pin(hal::byte p_pin);
+  [[nodiscard]] bool input_level(hal::byte p_pin);
 
   /**
    * @brief Read the level on every pin
    *
    * @return hal::byte - bit N is the level on pin N
    */
-  [[nodiscard]] hal::byte get_input_bus();
+  [[nodiscard]] hal::byte input_levels();
 
   /**
    * @brief Sample an analog input
@@ -172,7 +172,7 @@ public:
    * its supply
    * @throws hal::argument_out_of_domain - if `p_pin` is above 7
    */
-  [[nodiscard]] hal::u16 get_adc_reading(hal::byte p_pin);
+  [[nodiscard]] hal::u16 adc_reading(hal::byte p_pin);
 
   /**
    * @brief One analog input pin of a TLA2528, as a `hal::adc16`

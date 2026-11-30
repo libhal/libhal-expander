@@ -33,7 +33,7 @@ namespace hal::expander {
  *
  * ```cpp
  * hal::expander::tca9548a mux(i2c);
- * mux.set_ports(0b0000'0100);  // connect only downstream bus 2
+ * mux.ports(0b0000'0100);  // connect only downstream bus 2
  * // ... talk to the device behind port 2 over `i2c`
  * ```
  *
@@ -46,7 +46,7 @@ namespace hal::expander {
  * ```
  * Serialize access to the mux and all its I2C adapters: selecting ports and
  * forwarding a transaction must happen together. Only this object may write
- * the mux control register. After an external reset, call `set_ports()` to
+ * the mux control register. After an external reset, call `ports()` to
  * restore a known selection before using an adapter.
  */
 export class tca9548a final
@@ -143,7 +143,7 @@ public:
    * @throws hal::device_or_resource_busy - if another transaction on the
    * upstream bus is still running.
    */
-  void set_ports(std::bitset<8> p_ports);
+  void ports(std::bitset<8> p_ports);
 
   /**
    * @brief Read which downstream buses are connected
@@ -157,7 +157,7 @@ public:
    * @throws hal::device_or_resource_busy - if another transaction on the
    * upstream bus is still running.
    */
-  [[nodiscard]] std::bitset<8> get_ports_status();
+  [[nodiscard]] std::bitset<8> ports();
 
 private:
   hal::ref<hal::i2c> m_i2c;
