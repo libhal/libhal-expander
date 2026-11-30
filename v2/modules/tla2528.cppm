@@ -253,10 +253,8 @@ public:
    * Sets the pin to a digital output, and holds it until destroyed. The pin
    * is push-pull unless `open_drain` is set. The chip has no pull resistors.
    *
-   * `level()` returns the last level set when the pin is push-pull, which
-   * costs no I2C transaction, and reads the level on the pin when it is
-   * open-drain. The level a push-pull pin starts at is the one in the chip's
-   * output register when the pin is made, which the constructor reads.
+   * `level()` reads the output register for push-pull pins and the physical
+   * input level for open-drain pins. The output level is never cached.
    */
   class output_pin final : public hal::output_pin
   {
@@ -293,9 +291,6 @@ public:
 
     hal::ref<tla2528> m_chip;
     hal::byte m_pin;
-    bool m_open_drain = false;
-    /// The level this pin last set, or had when it was made
-    bool m_level = false;
   };
 
 private:

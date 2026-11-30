@@ -475,23 +475,19 @@ void output_adapter_test()
   using namespace boost::ut;
   using hal::expander::tla2528;
 
-  "output_pin reads the pin's output level, then makes it push-pull"_test =
-    []() {
-      // Setup
-      test::fake_i2c i2c;
-      tla2528 chip(i2c);
+  "output_pin makes the pin push-pull without reading its level"_test = []() {
+    // Setup
+    test::fake_i2c i2c;
+    tla2528 chip(i2c);
 
-      // Exercise
-      tla2528::output_pin pin(chip, 6);
+    // Exercise
+    tla2528::output_pin pin(chip, 6);
 
-      // Verify
-      expect(wires(i2c) ==
-             std::vector{
-               wire{ .written = { read_register, gpo_value }, .read_size = 1 },
-               writes({ set_bits, gpo_drive_cfg, 0x40 }),
-               writes({ set_bits, pin_cfg, 0x40 }),
-               writes({ set_bits, gpio_cfg, 0x40 }) });
-    };
+    // Verify
+    expect(wires(i2c) == std::vector{ writes({ set_bits, gpo_drive_cfg, 0x40 }),
+                                      writes({ set_bits, pin_cfg, 0x40 }),
+                                      writes({ set_bits, gpio_cfg, 0x40 }) });
+  };
 
   "output_pin with open_drain clears the drive bit"_test = []() {
     // Setup
@@ -503,13 +499,13 @@ void output_adapter_test()
       chip, 6, { .resistor = hal::pin_resistor::none, .open_drain = true });
 
     // Verify
-    expect(wires(i2c)[1] == writes({ clear_bits, gpo_drive_cfg, 0x40 }));
+    expect(wires(i2c)[0] == writes({ clear_bits, gpo_drive_cfg, 0x40 }));
   };
 
   "output_pin starts at the level its output register has"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    i2c.read_queue = { 0b0100'0000 };
+    i2c.read_queue = { 0b0100'0000, 0b0100'0000, 0b0100'0000, 0x00 };
     tla2528 chip(i2c);
     tla2528 other(i2c);
 
@@ -518,14 +514,14 @@ void output_adapter_test()
     auto const calls = i2c.calls.size();
     auto const level = high.level();
 
-    // Verify: the pin that was already high stays high, with no read for it
+    // Verify: the level is read from the chip, without changing its output
     expect(that % true == level);
-    expect(that % calls == i2c.calls.size());
+    expect(that % (calls + 2) == i2c.calls.size());
     tla2528::output_pin low(other, 6);
     expect(that % false == low.level());
   };
 
-  "output_pin's level() sets and reads back a push-pull pin without reading"_test =
+  "output_pin's level() reads the push-pull output register each time"_test =
     []() {
       // Setup
       test::fake_i2c i2c;
@@ -534,17 +530,18 @@ void output_adapter_test()
       auto const calls = i2c.calls.size();
 
       // Exercise
+      i2c.read_queue = { 0b10, 0b10, 0b10, 0b00 };
       pin.level(true);
       auto const high = pin.level();
       pin.level(false);
       auto const low = pin.level();
 
-      // Verify: two bit commands, no reads
+      // Verify: two writes and two reads per level query
       expect(that % true == high);
       expect(that % false == low);
-      expect(that % (calls + 2) == i2c.calls.size());
+      expect(that % (calls + 6) == i2c.calls.size());
       expect(wires(i2c)[calls] == writes({ set_bits, gpo_value, 0b10 }));
-      expect(wires(i2c)[calls + 1] == writes({ clear_bits, gpo_value, 0b10 }));
+      expect(wires(i2c)[calls + 3] == writes({ clear_bits, gpo_value, 0b10 }));
     };
 
   "output_pin's level() reads an open-drain pin's real level"_test = []() {

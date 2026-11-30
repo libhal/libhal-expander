@@ -213,22 +213,19 @@ void tla2528::throw_if_invalid_pin(hal::byte p_pin)
 
 void tla2528::throw_if_claimed(hal::byte p_pin)
 {
-  if (hal::bit_extract(hal::bit_mask::from(p_pin), m_claimed) != 0) {
+  if ((m_claimed & (1U << p_pin)) != 0) {
     throw hal::device_or_resource_busy(this);
   }
 }
 
 void tla2528::claim(hal::byte p_pin)
 {
-  m_claimed =
-    hal::bit_value<hal::byte>(m_claimed).set(hal::bit_mask::from(p_pin)).get();
+  m_claimed |= (1U << p_pin);
 }
 
 void tla2528::release(hal::byte p_pin)
 {
-  m_claimed = hal::bit_value<hal::byte>(m_claimed)
-                .clear(hal::bit_mask::from(p_pin))
-                .get();
+  m_claimed &= static_cast<hal::byte>(~(1U << p_pin));
 }
 
 tla2528::adc::adc(hal::ref<tla2528> p_chip, hal::byte p_pin)
@@ -293,13 +290,10 @@ tla2528::output_pin::output_pin(hal::ref<tla2528> p_chip,
                                 hal::pin_settings const& p_settings)
   : m_chip(p_chip)
   , m_pin(p_pin)
-  , m_open_drain(p_settings.open_drain)
 {
   throw_if_resistor(p_settings, this);
   m_chip->throw_if_invalid_pin(p_pin);
   m_chip->throw_if_claimed(p_pin);
-  // The pin takes the level in the register when it becomes an output
-  m_level = m_chip->get_output_pin_state(p_pin);
   m_chip->configure_pin(p_settings.open_drain ? pin_mode::output_pin_open_drain
                                               : pin_mode::output_pin_push_pull,
                         p_pin);
@@ -317,20 +311,20 @@ void tla2528::output_pin::driver_configure(hal::pin_settings const& p_settings)
   m_chip->configure_pin(p_settings.open_drain ? pin_mode::output_pin_open_drain
                                               : pin_mode::output_pin_push_pull,
                         m_pin);
-  m_open_drain = p_settings.open_drain;
 }
 
 bool tla2528::output_pin::driver_level()
 {
-  if (m_open_drain) {
+  auto const drive = registers(*m_chip->m_i2c, m_chip->m_address)
+                       .read(register_address::gpo_drive_cfg);
+  if ((drive & (1U << m_pin)) == 0) {
     return m_chip->get_input_pin(m_pin);
   }
-  return m_level;
+  return m_chip->get_output_pin_state(m_pin);
 }
 
 void tla2528::output_pin::driver_level(bool p_high)
 {
   m_chip->set_output_pin(m_pin, p_high);
-  m_level = p_high;
 }
 }  // namespace hal::expander
