@@ -17,6 +17,7 @@ export module hal.expander:tca9548a;
 import std;
 
 import hal;
+import scatter_span;
 
 namespace hal::expander {
 /**
@@ -36,12 +37,63 @@ namespace hal::expander {
  * // ... talk to the device behind port 2 over `i2c`
  * ```
  *
- * The driver doesn't switch ports on behalf of other drivers: the application
- * decides which ports are connected before it talks to a device behind them.
+ * A `channel` acquires one or more ports and implements `hal::i2c`, selecting
+ * those ports before forwarding a transaction to the upstream bus:
+ *
+ * ```cpp
+ * hal::expander::tca9548a::channel bus2(mux, 0b0000'0100);
+ * // Pass bus2 to a device driver in place of the upstream I2C bus.
+ * ```
+ * Serialize access to the mux and all its channels: selecting ports and
+ * forwarding a transaction must happen together. Only this object may write
+ * the mux control register. After an external reset, call `set_ports()` to
+ * restore a known selection before using a channel.
  */
-export class tca9548a
+export class tca9548a final
 {
 public:
+  /**
+   * @brief An I2C bus through an exclusively acquired set of downstream ports
+   *
+   * Construction reserves ports without bus traffic. Destruction releases the
+   * reservation without changing the hardware selection. The mux must outlive
+   * the channel, and the channel must outlive drivers that refer to it.
+   * Devices on ports in the same channel must have distinct addresses.
+   */
+  class channel final : public hal::i2c
+  {
+  public:
+    /**
+     * @brief Acquire one or more downstream ports as an I2C bus
+     *
+     * @param p_mux - the mux that owns the ports
+     * @param p_ports - bit N acquires downstream port N
+     * @throws hal::argument_out_of_domain - if no ports are requested
+     * @throws hal::device_or_resource_busy - if any requested port is acquired
+     */
+    explicit channel(hal::ref<tca9548a> p_mux [[clang::lifetimebound]],
+                     std::bitset<8> p_ports);
+    /// Release the acquired ports without performing I2C transactions.
+    ~channel();
+
+    /// Channels have unique ownership of their port reservations.
+    channel(channel const&) = delete;
+    /// Channels have unique ownership of their port reservations.
+    channel& operator=(channel const&) = delete;
+    /// Channels keep a stable address for drivers that refer to them.
+    channel(channel&&) = delete;
+    /// Channels keep a stable address for drivers that refer to them.
+    channel& operator=(channel&&) = delete;
+
+  private:
+    void driver_transaction(hal::byte p_address,
+                            mem::scatter_span<hal::byte const> p_data_out,
+                            mem::scatter_span<hal::byte> p_data_in) override;
+
+    hal::ref<tca9548a> m_mux;
+    hal::byte m_ports;
+  };
+
   /// Address with all three address pins (A0 to A2) tied to ground
   static constexpr hal::byte default_address = 0b111'0000;
 
@@ -60,6 +112,15 @@ public:
    */
   explicit tca9548a(hal::ref<hal::i2c> p_i2c [[clang::lifetimebound]],
                     hal::byte p_address = default_address);
+
+  /// A mux has unique ownership of its reservation and selection state.
+  tca9548a(tca9548a const&) = delete;
+  /// A mux has unique ownership of its reservation and selection state.
+  tca9548a& operator=(tca9548a const&) = delete;
+  /// A mux keeps a stable address for channels that refer to it.
+  tca9548a(tca9548a&&) = delete;
+  /// A mux keeps a stable address for channels that refer to it.
+  tca9548a& operator=(tca9548a&&) = delete;
 
   /**
    * @brief Connect or disconnect the downstream buses
@@ -98,5 +159,8 @@ public:
 private:
   hal::ref<hal::i2c> m_i2c;
   hal::byte m_address;
+  // Zero also invalidates the cache: channels always have a nonzero mask.
+  hal::byte m_selected_ports = 0;
+  hal::byte m_acquired_ports = 0;
 };
 }  // namespace hal::expander
