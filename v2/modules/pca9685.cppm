@@ -119,13 +119,13 @@ public:
    * @throws hal::device_or_resource_busy - if another transaction on the bus
    * is still running.
    */
-  explicit pca9685(hal::ref<hal::i2c> p_i2c [[clang::lifetimebound]],
-                   hal::byte p_address = default_address);
-
-  /// Construct with explicit chip settings.
   pca9685(hal::ref<hal::i2c> p_i2c [[clang::lifetimebound]],
           hal::byte p_address,
           settings const& p_settings);
+
+  /// Construct with default chip settings.
+  explicit pca9685(hal::ref<hal::i2c> p_i2c [[clang::lifetimebound]],
+                   hal::byte p_address = default_address);
 
   /**
    * @brief Change the chip's settings
