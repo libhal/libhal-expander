@@ -175,7 +175,7 @@ void pca9685::driver_frequency(hal::hertz p_frequency)
   set_sleep(was_asleep);
 }
 
-hal::hertz pca9685::driver_read_frequency()
+hal::hertz pca9685::driver_frequency()
 {
   using namespace mp_units::si::unit_symbols;
   auto const prescale = hal::write_then_read<1>(
