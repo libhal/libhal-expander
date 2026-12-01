@@ -12,6 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+module;
+
+// std::lock_guard comes from <mutex>: libc++ built without threads, as on
+// bare-metal targets, leaves it out of the std module. That build of <mutex>
+// has no std::scoped_lock either, so this file uses std::lock_guard.
+#include <mutex>
+
 module hal.expander;
 
 import std;
@@ -92,8 +99,11 @@ private:
 };
 }  // namespace
 
-tla2528::tla2528(hal::ref<hal::i2c> p_i2c, hal::byte p_address)
+tla2528::tla2528(hal::ref<hal::i2c> p_i2c,
+                 hal::ref<hal::basic_lock> p_lock,
+                 hal::byte p_address)
   : m_i2c(p_i2c)
+  , m_lock(p_lock)
   , m_address(p_address)
 {
 }
@@ -101,6 +111,8 @@ tla2528::tla2528(hal::ref<hal::i2c> p_i2c, hal::byte p_address)
 void tla2528::set_pin_mode(pin_mode p_mode, hal::byte p_pin)
 {
   throw_if_invalid_pin(p_pin);
+  // NOLINTNEXTLINE(modernize-use-scoped-lock): see the include above
+  std::lock_guard const hold(*m_lock);
   throw_if_claimed(p_pin);
   configure_pin(p_mode, p_pin);
 }
@@ -180,7 +192,9 @@ hal::byte tla2528::input_levels()
 hal::u16 tla2528::adc_reading(hal::byte p_pin)
 {
   throw_if_invalid_pin(p_pin);
-  select_analog_pin(p_pin);
+  // NOLINTNEXTLINE(modernize-use-scoped-lock): see the include above
+  std::lock_guard const hold(*m_lock);
+  registers(*m_i2c, m_address).write(register_address::channel_sel, p_pin);
 
   // TODO(#8): look into averaging
   // Reading the chip starts a conversion in manual mode and returns it: the
@@ -192,15 +206,6 @@ hal::u16 tla2528::adc_reading(hal::byte p_pin)
 
   // Repeat the sample's top bits below it, to fill 16 bits
   return static_cast<hal::u16>((sample << 4U) | (sample >> 8U));
-}
-
-void tla2528::select_analog_pin(hal::byte p_pin)
-{
-  if (p_pin == m_selected_pin) {
-    return;
-  }
-  registers(*m_i2c, m_address).write(register_address::channel_sel, p_pin);
-  m_selected_pin = p_pin;
 }
 
 void tla2528::throw_if_invalid_pin(hal::byte p_pin)
@@ -217,13 +222,20 @@ void tla2528::throw_if_claimed(hal::byte p_pin)
   }
 }
 
-void tla2528::claim(hal::byte p_pin)
+void tla2528::claim(pin_mode p_mode, hal::byte p_pin)
 {
+  throw_if_invalid_pin(p_pin);
+  // NOLINTNEXTLINE(modernize-use-scoped-lock): see the include above
+  std::lock_guard const hold(*m_lock);
+  throw_if_claimed(p_pin);
+  configure_pin(p_mode, p_pin);
   m_claimed |= (1U << p_pin);
 }
 
 void tla2528::release(hal::byte p_pin)
 {
+  // NOLINTNEXTLINE(modernize-use-scoped-lock): see the include above
+  std::lock_guard const hold(*m_lock);
   m_claimed &= static_cast<hal::byte>(~(1U << p_pin));
 }
 
@@ -231,10 +243,7 @@ tla2528::adc::adc(hal::ref<tla2528> p_chip, hal::byte p_pin)
   : m_chip(p_chip)
   , m_pin(p_pin)
 {
-  m_chip->throw_if_invalid_pin(p_pin);
-  m_chip->throw_if_claimed(p_pin);
-  m_chip->configure_pin(pin_mode::adc, p_pin);
-  m_chip->claim(p_pin);
+  m_chip->claim(pin_mode::adc, p_pin);
 }
 
 tla2528::adc::~adc()
@@ -263,10 +272,7 @@ tla2528::input_pin::input_pin(hal::ref<tla2528> p_chip,
   , m_pin(p_pin)
 {
   throw_if_resistor(p_settings, this);
-  m_chip->throw_if_invalid_pin(p_pin);
-  m_chip->throw_if_claimed(p_pin);
-  m_chip->configure_pin(pin_mode::input_pin, p_pin);
-  m_chip->claim(p_pin);
+  m_chip->claim(pin_mode::input_pin, p_pin);
 }
 
 tla2528::input_pin::~input_pin()
@@ -291,12 +297,9 @@ tla2528::output_pin::output_pin(hal::ref<tla2528> p_chip,
   , m_pin(p_pin)
 {
   throw_if_resistor(p_settings, this);
-  m_chip->throw_if_invalid_pin(p_pin);
-  m_chip->throw_if_claimed(p_pin);
-  m_chip->configure_pin(p_settings.open_drain ? pin_mode::output_pin_open_drain
-                                              : pin_mode::output_pin_push_pull,
-                        p_pin);
-  m_chip->claim(p_pin);
+  m_chip->claim(p_settings.open_drain ? pin_mode::output_pin_open_drain
+                                      : pin_mode::output_pin_push_pull,
+                p_pin);
 }
 
 tla2528::output_pin::~output_pin()
