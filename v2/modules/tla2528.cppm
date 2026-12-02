@@ -57,12 +57,12 @@ namespace hal::expander {
  * ```
  *
  * Sampling an analog input takes two transactions: one selects the pin, the
- * next converts it. The lock passed to the constructor is held across both,
- * so an `adc` in another context can't select its own pin in between and get
- * this pin's sample, or give this one its own. The pin is selected again on
- * every sample, so a chip that was reset is never read on the wrong pin. The
- * lock is also held by `set_pin_mode()` and while an `adc`, `input_pin` or
- * `output_pin` takes or gives back its pin.
+ * next converts it. The lock passed to the constructor is held across both
+ * transactions. This ensures that an `adc` in another context can't select its
+ * own pin in between and get this pin's sample, or vise-versa. The pin is
+ * selected for every sample. The lock is also held when calling
+ * `set_pin_mode()` or when an `adc`, `input_pin` or `output_pin` takes or gives
+ * back their pins.
  *
  * Every function below throws what `hal::i2c::transaction()` throws:
  * `hal::no_such_device` if the chip doesn't acknowledge its address,
@@ -101,11 +101,10 @@ public:
    * restarts while the chip stays powered.
    *
    * @param p_i2c - the bus the chip is on. It must outlive the driver.
-   * @param p_lock - held across each pin selection and the sample that
-   * follows it. It must outlive the driver. It must block, such as an RTOS
-   * mutex, and must not be the lock of a `hal::thread_safe_i2c` passed as
-   * `p_i2c`: taking that lock twice deadlocks. Pass a `hal::no_op_lock` when
-   * the chip and its pins are only used from one context.
+   * @param p_lock - needed to synchronize access to the TLA2528 for ADC
+   * sampling and pin acquisition and release. It must outlive the driver. Pass
+   * a `hal::no_op_lock` when the chip and its pins are only used from a single
+   * execution context.
    * @param p_address - the 7-bit address set by the chip's address pin
    */
   explicit tla2528(hal::ref<hal::i2c> p_i2c [[clang::lifetimebound]],
@@ -318,7 +317,8 @@ private:
   hal::ref<hal::i2c> m_i2c;
   hal::ref<hal::basic_lock> m_lock;
   hal::byte m_address;
-  /// The pins that an `adc`, `input_pin` or `output_pin` holds, one bit each
+  /// The set of pins claimed by an `adc`, `input_pin` or `output_pin` object,
+  /// where a bit value of 1 means that the pin is claimed.
   hal::byte m_claimed = 0;
 };
 }  // namespace hal::expander
