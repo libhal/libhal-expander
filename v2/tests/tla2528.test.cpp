@@ -26,6 +26,40 @@ using pin_mode = hal::expander::tla2528::pin_mode;
 
 constexpr hal::byte address = hal::expander::tla2528::default_address;
 
+/// Every test that doesn't check the lock runs in one context
+hal::no_op_lock lock;
+
+/**
+ * @brief Lock that records each lock and unlock, with how many transactions
+ * the bus had seen at that moment
+ */
+class recording_lock : public hal::basic_lock
+{
+public:
+  explicit recording_lock(test::fake_i2c const& p_i2c)
+    : m_i2c(&p_i2c)
+  {
+  }
+
+  ~recording_lock() = default;
+
+  /// "lock@N" or "unlock@N", where N is the bus's transaction count
+  std::vector<std::string> events;
+
+private:
+  void driver_lock() override
+  {
+    events.push_back(std::format("lock@{}", m_i2c->calls.size()));
+  }
+
+  void driver_unlock() override
+  {
+    events.push_back(std::format("unlock@{}", m_i2c->calls.size()));
+  }
+
+  test::fake_i2c const* m_i2c;
+};
+
 // Opcodes
 constexpr hal::byte read_register = 0x10;
 constexpr hal::byte write_register = 0x08;
@@ -80,7 +114,7 @@ void constructor_test()
     test::fake_i2c i2c;
 
     // Exercise
-    hal::expander::tla2528 tla2528(i2c);
+    hal::expander::tla2528 tla2528(i2c, lock);
 
     // Verify
     expect(that % true == i2c.calls.empty());
@@ -95,7 +129,7 @@ void set_pin_mode_test()
   "set_pin_mode(adc) clears the pin's GPIO bit"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise
     chip.set_pin_mode(pin_mode::adc, 2);
@@ -107,7 +141,7 @@ void set_pin_mode_test()
   "set_pin_mode(input_pin) makes the pin a GPIO input"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise
     chip.set_pin_mode(pin_mode::input_pin, 7);
@@ -121,7 +155,7 @@ void set_pin_mode_test()
     []() {
       // Setup
       test::fake_i2c i2c;
-      tla2528 chip(i2c);
+      tla2528 chip(i2c, lock);
 
       // Exercise
       chip.set_pin_mode(pin_mode::output_pin_push_pull, 0);
@@ -135,7 +169,7 @@ void set_pin_mode_test()
   "set_pin_mode(output_pin_open_drain) clears the drive bit"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise
     chip.set_pin_mode(pin_mode::output_pin_open_drain, 3);
@@ -149,7 +183,7 @@ void set_pin_mode_test()
   "set_pin_mode() throws above pin 7 and doesn't touch the bus"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise and verify
     expect(throws<hal::argument_out_of_domain>(
@@ -167,7 +201,7 @@ void output_test()
     []() {
       // Setup
       test::fake_i2c i2c;
-      tla2528 chip(i2c);
+      tla2528 chip(i2c, lock);
 
       // Exercise
       chip.output_level(0, true);
@@ -184,7 +218,7 @@ void output_test()
   "output_levels() writes every level in one register write"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise
     chip.output_levels(0b1010'0000);
@@ -197,7 +231,7 @@ void output_test()
   "output_level() throws above pin 7 and doesn't touch the bus"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise and verify
     expect(
@@ -209,7 +243,7 @@ void output_test()
     // Setup
     test::fake_i2c i2c;
     i2c.read_queue = { 0b0100'0001 };
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise
     auto const levels = chip.output_levels();
@@ -225,7 +259,7 @@ void output_test()
     // Setup
     test::fake_i2c i2c;
     i2c.read_queue = { 0b0100'0001, 0b0100'0001, 0b0100'0001 };
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise and verify
     expect(that % true == chip.output_level(0));
@@ -243,7 +277,7 @@ void input_test()
     // Setup
     test::fake_i2c i2c;
     i2c.read_queue = { 0xA5 };
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise
     auto const levels = chip.input_levels();
@@ -259,7 +293,7 @@ void input_test()
     // Setup
     test::fake_i2c i2c;
     i2c.read_queue = { 0x80, 0x80 };
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise and verify
     expect(that % true == chip.input_level(7));
@@ -278,7 +312,7 @@ void adc_test()
     // Setup
     test::fake_i2c i2c;
     i2c.read_queue = { 0xAB, 0xC0 };
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise
     auto const sample = chip.adc_reading(3);
@@ -290,31 +324,30 @@ void adc_test()
                         wire{ .written = {}, .read_size = 2 } });
   };
 
-  "adc_reading() only selects a pin when it changes"_test = []() {
+  "adc_reading() selects the pin before every sample"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise
     static_cast<void>(chip.adc_reading(4));
     static_cast<void>(chip.adc_reading(4));
     static_cast<void>(chip.adc_reading(0));
-    static_cast<void>(chip.adc_reading(0));
 
-    // Verify: select 4, read, read, select 0, read, read
+    // Verify
     expect(wires(i2c) ==
            std::vector{ writes({ write_register, channel_sel, 4 }),
                         wire{ .written = {}, .read_size = 2 },
+                        writes({ write_register, channel_sel, 4 }),
                         wire{ .written = {}, .read_size = 2 },
                         writes({ write_register, channel_sel, 0 }),
-                        wire{ .written = {}, .read_size = 2 },
                         wire{ .written = {}, .read_size = 2 } });
   };
 
   "adc_reading() covers 0 to 0xFFFF"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise and verify
     i2c.read_queue = { 0x00, 0x00 };
@@ -328,7 +361,7 @@ void adc_test()
   "adc_reading() throws above pin 7 and doesn't touch the bus"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise and verify
     expect(throws<hal::argument_out_of_domain>(
@@ -340,7 +373,7 @@ void adc_test()
     // Setup
     test::fake_i2c i2c;
     i2c.missing_address = address;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise and verify
     expect(throws<hal::no_such_device>(
@@ -356,7 +389,7 @@ void claim_test()
   "an adapter holds its pin until it is destroyed"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     {
       tla2528::adc sensor(chip, 2);
@@ -383,7 +416,7 @@ void claim_test()
   "a rejected adapter touches nothing and holds nothing"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
     tla2528::input_pin held(chip, 1);
     auto const calls = i2c.calls.size();
 
@@ -410,7 +443,7 @@ void adc_adapter_test()
     // Setup
     test::fake_i2c i2c;
     i2c.read_queue = { 0xFF, 0xF0 };
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise
     tla2528::adc sensor(chip, 5);
@@ -434,7 +467,7 @@ void input_adapter_test()
     // Setup
     test::fake_i2c i2c;
     i2c.read_queue = { 0b0000'0100 };
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise
     tla2528::input_pin pin(chip, 2);
@@ -452,7 +485,7 @@ void input_adapter_test()
   "input_pin only accepts no resistor"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
     tla2528::input_pin pin(chip, 0);
 
     // Exercise and verify
@@ -477,7 +510,7 @@ void output_adapter_test()
   "output_pin makes the pin push-pull without reading its level"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise
     tla2528::output_pin pin(chip, 6);
@@ -491,7 +524,7 @@ void output_adapter_test()
   "output_pin with open_drain clears the drive bit"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
 
     // Exercise
     tla2528::output_pin pin(
@@ -505,8 +538,8 @@ void output_adapter_test()
     // Setup
     test::fake_i2c i2c;
     i2c.read_queue = { 0b0100'0000, 0b0100'0000, 0b0100'0000, 0x00 };
-    tla2528 chip(i2c);
-    tla2528 other(i2c);
+    tla2528 chip(i2c, lock);
+    tla2528 other(i2c, lock);
 
     // Exercise
     tla2528::output_pin high(chip, 6);
@@ -524,7 +557,7 @@ void output_adapter_test()
     []() {
       // Setup
       test::fake_i2c i2c;
-      tla2528 chip(i2c);
+      tla2528 chip(i2c, lock);
       tla2528::output_pin pin(chip, 1);
       auto const calls = i2c.calls.size();
 
@@ -546,7 +579,7 @@ void output_adapter_test()
   "output_pin's level() reads an open-drain pin's real level"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    tla2528 chip(i2c);
+    tla2528 chip(i2c, lock);
     tla2528::output_pin pin(
       chip, 1, { .resistor = hal::pin_resistor::none, .open_drain = true });
     pin.level(true);
@@ -565,7 +598,7 @@ void output_adapter_test()
     []() {
       // Setup
       test::fake_i2c i2c;
-      tla2528 chip(i2c);
+      tla2528 chip(i2c, lock);
       tla2528::output_pin pin(chip, 0);
       auto const calls = i2c.calls.size();
 
@@ -577,6 +610,75 @@ void output_adapter_test()
       expect(wires(i2c)[calls] == writes({ clear_bits, gpo_drive_cfg, 1 }));
       expect(throws<hal::operation_not_supported>(
         [&] { pin.configure({ .resistor = hal::pin_resistor::pull_down }); }));
+    };
+}
+void lock_test()
+{
+  using namespace boost::ut;
+  using hal::expander::tla2528;
+
+  "adc_reading() holds the lock across the selection and the sample"_test =
+    []() {
+      // Setup
+      test::fake_i2c i2c;
+      recording_lock chip_lock(i2c);
+      tla2528 chip(i2c, chip_lock);
+
+      // Exercise
+      static_cast<void>(chip.adc_reading(2));
+
+      // Verify
+      expect(that % std::vector<std::string>{ "lock@0", "unlock@2" } ==
+             chip_lock.events);
+    };
+
+  "adc_reading() releases the lock when the sample throws"_test = []() {
+    // Setup
+    test::fake_i2c i2c;
+    recording_lock chip_lock(i2c);
+    tla2528 chip(i2c, chip_lock);
+    i2c.missing_address = address;
+
+    // Exercise
+    expect(throws<hal::no_such_device>(
+      [&] { static_cast<void>(chip.adc_reading(2)); }));
+
+    // Verify: the selection failed, so nothing was read
+    expect(that % std::vector<std::string>{ "lock@0", "unlock@1" } ==
+           chip_lock.events);
+  };
+
+  "set_pin_mode() holds the lock"_test = []() {
+    // Setup
+    test::fake_i2c i2c;
+    recording_lock chip_lock(i2c);
+    tla2528 chip(i2c, chip_lock);
+
+    // Exercise
+    chip.set_pin_mode(pin_mode::adc, 1);
+
+    // Verify
+    expect(that % std::vector<std::string>{ "lock@0", "unlock@1" } ==
+           chip_lock.events);
+  };
+
+  "an adapter holds the lock while it takes and gives back its pin"_test =
+    []() {
+      // Setup
+      test::fake_i2c i2c;
+      recording_lock chip_lock(i2c);
+      tla2528 chip(i2c, chip_lock);
+
+      // Exercise
+      {
+        tla2528::adc sensor(chip, 1);
+      }
+
+      // Verify: taking the pin configures it, giving it back doesn't
+      expect(that %
+               std::vector<std::string>{
+                 "lock@0", "unlock@1", "lock@1", "unlock@1" } ==
+             chip_lock.events);
     };
 }
 }  // namespace
@@ -592,4 +694,5 @@ int main()
   adc_adapter_test();
   input_adapter_test();
   output_adapter_test();
+  lock_test();
 }
