@@ -32,22 +32,36 @@ namespace hal::expander {
  * Usage:
  *
  * ```cpp
- * hal::expander::tca9548a mux(i2c);
+ * hal::no_op_lock lock;  // everything runs in one context
+ * hal::expander::tca9548a mux(i2c, lock);
  * mux.ports(0b0000'0100);  // connect only downstream bus 2
  * // ... talk to the device behind port 2 over `i2c`
  * ```
  *
- * An `i2c` adapter acquires one or more ports and implements `hal::i2c`,
- * selecting those ports before forwarding a transaction to the upstream bus:
+ * An `i2c` adapter acquires one or more ports and implements `hal::i2c`. It
+ * selects its ports before every transaction it forwards to the upstream bus,
+ * so a mux that was reset is corrected by the next transaction:
  *
  * ```cpp
  * hal::expander::tca9548a::i2c bus2(mux, 0b0000'0100);
  * // Pass bus2 to a device driver in place of the upstream I2C bus.
  * ```
- * Serialize access to the mux and all its I2C adapters: selecting ports and
- * forwarding a transaction must happen together. Only this object may write
- * the mux control register. After an external reset, call `ports()` to
- * restore a known selection before using an adapter.
+ *
+ * The lock passed to the constructor is held across each port selection and
+ * the transaction that follows it. This ensures that an adapter in another
+ * context can't change the selection in between and send this transaction to
+ * a device on another port. The lock is also held when calling `ports()` or
+ * when an adapter takes or gives back its ports.
+ *
+ * When the upstream bus is shared between contexts, wrap it in a
+ * `hal::thread_safe_i2c` and give the mux a lock of its own:
+ *
+ * ```cpp
+ * // bus_mutex and mux_mutex are two different RTOS mutexes
+ * static hal::thread_safe_i2c i2c1(bus, bus_mutex);
+ * static hal::expander::tca9548a mux(i2c1, mux_mutex);
+ * static hal::expander::tca9548a::i2c bus2(mux, 0b0000'0100);
+ * ```
  */
 export class tca9548a final
 {
@@ -108,12 +122,21 @@ public:
    * microcontroller was reset on its own.
    *
    * @param p_i2c - the upstream bus. It must outlive the driver.
+   * @param p_lock - needed to synchronize access to the mux for port
+   * selection and port acquisition and release. It must outlive the driver.
+   * Pass a `hal::no_op_lock` when the mux and its adapters are only used from
+   * a single execution context.
+   * If `p_i2c` is a `hal::thread_safe_i2c`, `p_lock` must be a different lock
+   * than the one given to the `hal::thread_safe_i2c`. The mux holds its lock
+   * while the bus takes its own, so passing the same lock to both deadlocks on
+   * the first transaction.
    * @param p_address - the 7-bit address set by the address pins: 0x70 to 0x77.
    * The three low bits are the levels of A2, A1 and A0.
    * @throws hal::argument_out_of_domain - if `p_address` isn't in the range
    * 0x70 to 0x77.
    */
   explicit tca9548a(hal::ref<hal::i2c> p_i2c [[clang::lifetimebound]],
+                    hal::ref<hal::basic_lock> p_lock [[clang::lifetimebound]],
                     hal::byte p_address = default_address);
 
   /// A mux has unique ownership of its reservation and selection state.
@@ -161,9 +184,10 @@ public:
 
 private:
   hal::ref<hal::i2c> m_i2c;
+  hal::ref<hal::basic_lock> m_lock;
   hal::byte m_address;
-  // Zero also invalidates the cache: I2C adapters always have a nonzero mask.
-  hal::byte m_selected_ports = 0;
+  /// The set of ports acquired by an `i2c` adapter, where a bit value of 1
+  /// means that the port is acquired.
   hal::byte m_acquired_ports = 0;
 };
 }  // namespace hal::expander

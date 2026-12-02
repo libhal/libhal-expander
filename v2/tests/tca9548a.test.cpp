@@ -22,6 +22,40 @@ import scatter_span;
 import test_expander;
 
 namespace {
+/// Every test that doesn't check the lock runs in one context
+hal::no_op_lock lock;
+
+/**
+ * @brief Lock that records each lock and unlock, with how many transactions
+ * the bus had seen at that moment
+ */
+class recording_lock : public hal::basic_lock
+{
+public:
+  explicit recording_lock(test::fake_i2c const& p_i2c)
+    : m_i2c(&p_i2c)
+  {
+  }
+
+  ~recording_lock() = default;
+
+  /// "lock@N" or "unlock@N", where N is the bus's transaction count
+  std::vector<std::string> events;
+
+private:
+  void driver_lock() override
+  {
+    events.push_back(std::format("lock@{}", m_i2c->calls.size()));
+  }
+
+  void driver_unlock() override
+  {
+    events.push_back(std::format("unlock@{}", m_i2c->calls.size()));
+  }
+
+  test::fake_i2c const* m_i2c;
+};
+
 void constructor_test()
 {
   using namespace boost::ut;
@@ -31,7 +65,7 @@ void constructor_test()
     test::fake_i2c i2c;
 
     // Exercise
-    hal::expander::tca9548a mux(i2c);
+    hal::expander::tca9548a mux(i2c, lock);
 
     // Verify
     expect(that % true == i2c.calls.empty());
@@ -43,7 +77,7 @@ void constructor_test()
 
     // Exercise and verify
     for (hal::byte address = 0x70; address <= 0x77; address++) {
-      expect(nothrow([&] { hal::expander::tca9548a mux(i2c, address); }));
+      expect(nothrow([&] { hal::expander::tca9548a mux(i2c, lock, address); }));
     }
   };
 
@@ -54,7 +88,7 @@ void constructor_test()
     // Exercise and verify
     for (hal::byte address : { 0x00, 0x08, 0x48, 0x6F, 0x78, 0x7F }) {
       expect(throws<hal::argument_out_of_domain>(
-        [&] { hal::expander::tca9548a mux(i2c, address); }))
+        [&] { hal::expander::tca9548a mux(i2c, lock, address); }))
         << "address" << static_cast<int>(address);
     }
   };
@@ -67,7 +101,7 @@ void set_ports_test()
   "ports() writes the bitset as one control byte"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    hal::expander::tca9548a mux(i2c, 0x72);
+    hal::expander::tca9548a mux(i2c, lock, 0x72);
 
     // Exercise
     mux.ports(0b1010'0101);
@@ -83,7 +117,7 @@ void set_ports_test()
   "ports() with nothing set disconnects every bus"_test = []() {
     // Setup
     test::fake_i2c i2c;
-    hal::expander::tca9548a mux(i2c);
+    hal::expander::tca9548a mux(i2c, lock);
 
     // Exercise
     mux.ports({});
@@ -96,7 +130,7 @@ void set_ports_test()
     // Setup
     test::fake_i2c i2c;
     i2c.missing_address = hal::expander::tca9548a::default_address;
-    hal::expander::tca9548a mux(i2c);
+    hal::expander::tca9548a mux(i2c, lock);
 
     // Exercise and verify
     expect(throws<hal::no_such_device>([&] { mux.ports(1); }));
@@ -111,7 +145,7 @@ void get_ports_status_test()
     // Setup
     test::fake_i2c i2c;
     i2c.read_queue = { 0b0001'0010 };
-    hal::expander::tca9548a mux(i2c, 0x71);
+    hal::expander::tca9548a mux(i2c, lock, 0x71);
 
     // Exercise
     auto const ports = mux.ports();
@@ -140,7 +174,7 @@ void i2c_adapter_test()
   "adapter reserves ports without touching the bus"_test = [] {
     // Setup
     test::fake_i2c i2c;
-    mux_type mux(i2c);
+    mux_type mux(i2c, lock);
 
     // Exercise and verify
     {
@@ -161,7 +195,7 @@ void i2c_adapter_test()
   "adapter destruction releases only its own ports"_test = [] {
     // Setup
     test::fake_i2c i2c;
-    mux_type mux(i2c);
+    mux_type mux(i2c, lock);
     adapter first(mux, 0x01);
 
     // Exercise
@@ -178,8 +212,8 @@ void i2c_adapter_test()
   "different muxes have independent port reservations"_test = [] {
     // Setup
     test::fake_i2c i2c;
-    mux_type first_mux(i2c, 0x70);
-    mux_type second_mux(i2c, 0x71);
+    mux_type first_mux(i2c, lock, 0x70);
+    mux_type second_mux(i2c, lock, 0x71);
 
     // Exercise
     adapter first(first_mux, 0xFF);
@@ -193,7 +227,7 @@ void i2c_adapter_test()
     [] {
       // Setup
       test::fake_i2c i2c;
-      mux_type mux(i2c, 0x73);
+      mux_type mux(i2c, lock, 0x73);
       adapter bus(mux, 0b1000'0100);
       std::array<hal::byte, 2> const out{ 0x12, 0x34 };
       std::array<hal::byte, 2> in{};
@@ -216,10 +250,10 @@ void i2c_adapter_test()
       expect(that % std::array<hal::byte, 2>{ 0x56, 0x78 } == in);
     };
 
-  "adapter skips redundant selections and switches between owners"_test = [] {
+  "adapter selects its ports before every transaction"_test = [] {
     // Setup
     test::fake_i2c i2c;
-    mux_type mux(i2c);
+    mux_type mux(i2c, lock);
     adapter first(mux, 0x01);
     adapter second(mux, 0x02);
 
@@ -230,59 +264,37 @@ void i2c_adapter_test()
     first.transaction(0x40, {}, {});
 
     // Verify
-    expect(fatal(that % 7U == i2c.calls.size()));
+    expect(fatal(that % 8U == i2c.calls.size()));
+    for (std::size_t select = 0; select < i2c.calls.size(); select += 2) {
+      expect(that % mux_type::default_address == i2c.calls[select].address);
+    }
     expect(that % std::vector<hal::byte>{ 0x01 } == i2c.calls[0].written);
-    expect(that % 0x41 == i2c.calls[2].address);
-    expect(that % std::vector<hal::byte>{ 0x02 } == i2c.calls[3].written);
-    expect(that % std::vector<hal::byte>{ 0x01 } == i2c.calls[5].written);
+    expect(that % std::vector<hal::byte>{ 0x01 } == i2c.calls[2].written);
+    expect(that % 0x41 == i2c.calls[3].address);
+    expect(that % std::vector<hal::byte>{ 0x02 } == i2c.calls[4].written);
+    expect(that % std::vector<hal::byte>{ 0x01 } == i2c.calls[6].written);
   };
 
-  "manual selection updates the adapter cache"_test = [] {
+  "adapter selects its ports even after ports() selected them"_test = [] {
     // Setup
     test::fake_i2c i2c;
-    mux_type mux(i2c);
+    mux_type mux(i2c, lock);
     adapter bus(mux, 0x01);
 
     // Exercise
     mux.ports(0x01);
     bus.transaction(0x40, {}, {});
-    // Even a superset must be replaced: an extra bus may have a device
-    // with the same address as the one behind this adapter.
-    mux.ports(0x03);
-    bus.transaction(0x40, {}, {});
-    mux.ports(0x00);
-    bus.transaction(0x40, {}, {});
 
     // Verify
-    expect(fatal(that % 8U == i2c.calls.size()));
-    expect(that % 0x40 == i2c.calls[1].address);
-    expect(that % std::vector<hal::byte>{ 0x01 } == i2c.calls[3].written);
-    expect(that % std::vector<hal::byte>{ 0x01 } == i2c.calls[6].written);
+    expect(fatal(that % 3U == i2c.calls.size()));
+    expect(that % std::vector<hal::byte>{ 0x01 } == i2c.calls[1].written);
+    expect(that % 0x40 == i2c.calls[2].address);
   };
 
-  "reading the selection refreshes the adapter cache"_test = [] {
+  "failed selection stops forwarding"_test = [] {
     // Setup
     test::fake_i2c i2c;
-    mux_type mux(i2c);
-    adapter bus(mux, 0x01);
-    i2c.read_queue = { 0x01, 0x02 };
-
-    // Exercise
-    expect(that % 1UL == mux.ports().to_ulong());
-    bus.transaction(0x40, {}, {});
-    expect(that % 2UL == mux.ports().to_ulong());
-    bus.transaction(0x40, {}, {});
-
-    // Verify
-    expect(fatal(that % 5U == i2c.calls.size()));
-    expect(that % 0x40 == i2c.calls[1].address);
-    expect(that % std::vector<hal::byte>{ 0x01 } == i2c.calls[3].written);
-  };
-
-  "failed selection stops forwarding and is retried"_test = [] {
-    // Setup
-    test::fake_i2c i2c;
-    mux_type mux(i2c);
+    mux_type mux(i2c, lock);
     adapter bus(mux, 0x01);
     i2c.missing_address = mux_type::default_address;
 
@@ -298,58 +310,93 @@ void i2c_adapter_test()
     expect(that % 0x40 == i2c.calls[2].address);
   };
 
-  "failed manual selection invalidates an earlier cached selection"_test = [] {
+  "downstream errors propagate and are not retried"_test = [] {
     // Setup
     test::fake_i2c i2c;
-    mux_type mux(i2c);
-    adapter bus(mux, 0x01);
-    bus.transaction(0x40, {}, {});
-    i2c.missing_address = mux_type::default_address;
-
-    // Exercise
-    expect(throws<hal::no_such_device>([&] { mux.ports(0x02); }));
-    i2c.missing_address.reset();
-    bus.transaction(0x40, {}, {});
-
-    // Verify
-    expect(fatal(that % 5U == i2c.calls.size()));
-    expect(that % std::vector<hal::byte>{ 0x01 } == i2c.calls[3].written);
-  };
-
-  "failed selection read invalidates an earlier cached selection"_test = [] {
-    // Setup
-    test::fake_i2c i2c;
-    mux_type mux(i2c);
-    adapter bus(mux, 0x01);
-    bus.transaction(0x40, {}, {});
-    i2c.missing_address = mux_type::default_address;
-
-    // Exercise
-    expect(
-      throws<hal::no_such_device>([&] { static_cast<void>(mux.ports()); }));
-    i2c.missing_address.reset();
-    bus.transaction(0x40, {}, {});
-
-    // Verify
-    expect(fatal(that % 5U == i2c.calls.size()));
-    expect(that % std::vector<hal::byte>{ 0x01 } == i2c.calls[3].written);
-  };
-
-  "downstream errors propagate while the selection remains reusable"_test = [] {
-    // Setup
-    test::fake_i2c i2c;
-    mux_type mux(i2c);
+    mux_type mux(i2c, lock);
     adapter bus(mux, 0x01);
     i2c.missing_address = 0x40;
 
     // Exercise
     expect(throws<hal::no_such_device>([&] { bus.transaction(0x40, {}, {}); }));
-    i2c.missing_address.reset();
+
+    // Verify
+    expect(that % 2U == i2c.calls.size());
+  };
+}
+
+void lock_test()
+{
+  using namespace boost::ut;
+  using mux_type = hal::expander::tca9548a;
+  using adapter = mux_type::i2c;
+
+  "adapter holds the lock across the selection and the transaction"_test = [] {
+    // Setup
+    test::fake_i2c i2c;
+    recording_lock mux_lock(i2c);
+    mux_type mux(i2c, mux_lock);
+    adapter bus(mux, 0x01);
+    mux_lock.events.clear();
+
+    // Exercise
     bus.transaction(0x40, {}, {});
 
     // Verify
-    expect(fatal(that % 3U == i2c.calls.size()));
-    expect(that % 0x40 == i2c.calls[2].address);
+    expect(that % std::vector<std::string>{ "lock@0", "unlock@2" } ==
+           mux_lock.events);
+  };
+
+  "adapter releases the lock when the transaction throws"_test = [] {
+    // Setup
+    test::fake_i2c i2c;
+    recording_lock mux_lock(i2c);
+    mux_type mux(i2c, mux_lock);
+    adapter bus(mux, 0x01);
+    mux_lock.events.clear();
+    i2c.missing_address = 0x40;
+
+    // Exercise
+    expect(throws<hal::no_such_device>([&] { bus.transaction(0x40, {}, {}); }));
+
+    // Verify
+    expect(that % std::vector<std::string>{ "lock@0", "unlock@2" } ==
+           mux_lock.events);
+  };
+
+  "ports() holds the lock"_test = [] {
+    // Setup
+    test::fake_i2c i2c;
+    recording_lock mux_lock(i2c);
+    mux_type mux(i2c, mux_lock);
+
+    // Exercise
+    mux.ports(0x01);
+    static_cast<void>(mux.ports());
+
+    // Verify
+    expect(that %
+             std::vector<std::string>{
+               "lock@0", "unlock@1", "lock@1", "unlock@2" } ==
+           mux_lock.events);
+  };
+
+  "adapter construction and destruction hold the lock"_test = [] {
+    // Setup
+    test::fake_i2c i2c;
+    recording_lock mux_lock(i2c);
+    mux_type mux(i2c, mux_lock);
+
+    // Exercise
+    {
+      adapter bus(mux, 0x01);
+    }
+
+    // Verify
+    expect(that %
+             std::vector<std::string>{
+               "lock@0", "unlock@0", "lock@0", "unlock@0" } ==
+           mux_lock.events);
   };
 }
 }  // namespace
@@ -360,4 +407,5 @@ int main()
   set_ports_test();
   get_ports_status_test();
   i2c_adapter_test();
+  lock_test();
 }
