@@ -36,10 +36,10 @@ hal::static_ref<hal::output_pin> status_led()
 
 hal::static_ref<hal::serial> console()
 {
-  static hal::stm32f1::usart usart1(hal::stm32f1::peripheral::usart1);
   static std::array<hal::byte, 128> receive_buffer{};
-  static auto serial = usart1.acquire_serial(receive_buffer);
-  return serial;
+  static hal::stm32f1::usart usart1(hal::stm32f1::peripheral::usart1,
+                                    receive_buffer);
+  return usart1;
 }
 
 hal::static_ref<hal::i2c> i2c()
