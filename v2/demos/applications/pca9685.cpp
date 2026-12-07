@@ -37,8 +37,9 @@ void application()
 
   std::array<hal::upercent16, hal::expander::pca9685::channel_count> duty{};
   while (true) {
-    for (int step = 0; step <= 20; step++) {
-      duty.fill(static_cast<float>(step) * 0.05f);
+    for (hal::u16 step = 0; step <= 20; step++) {
+      // step out of 20: 0%, 5%, ... 100%
+      duty.fill(hal::scale{ step, 20 });
       // One write sets every channel, so they all change in the same period.
       pca9685.channels().duty_cycles(duty);
       hal::sleep_for(50ms);
