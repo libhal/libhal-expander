@@ -23,6 +23,9 @@ namespace hal::expander {
 /**
  * @brief TCA9548A driver: 8 channel I2C multiplexer
  *
+ * @warning Not tested on hardware yet. It passes its unit tests, but nobody
+ * has run it on a real chip.
+ *
  * The TCA9548A sits on an upstream I2C bus and connects it to any combination
  * of its eight downstream buses. A downstream bus is connected, or not, by one
  * bit of the device's control register. Devices on a bus that isn't connected

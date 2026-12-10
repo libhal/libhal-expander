@@ -22,6 +22,9 @@ namespace hal::expander {
 /**
  * @brief PCA9685 driver: 16 channel, 12-bit PWM generator over I2C
  *
+ * @warning Not tested on hardware yet. It passes its unit tests, but nobody
+ * has run it on a real chip.
+ *
  * Implements `hal::pwm16`. Its sixteen channels, 0 to 15, are the chip's
  * LED0 to LED15 outputs.
  *

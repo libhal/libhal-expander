@@ -22,6 +22,9 @@ namespace hal::expander {
 /**
  * @brief TLA2528 driver: 8 channel, 12-bit ADC with GPIO, over I2C
  *
+ * @warning Not tested on hardware yet. It passes its unit tests, but nobody
+ * has run it on a real chip.
+ *
  * Each of the chip's eight pins, 0 to 7, is configured on its own as one of:
  *
  * - an analog input, read as a 12-bit sample,
