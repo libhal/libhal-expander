@@ -18,7 +18,32 @@ This repository holds one directory per major version:
 
 Each directory is built, tested and released on its own. `v2/` is being ported
 from `v1/` one driver at a time and is released as alphas until every driver
-is ported. The commands below are for `v1/`.
+is ported. The commands below are for `v1/`, except in
+[🧪 v2 status](#-v2-status).
+
+## 🧪 v2 status
+
+These drivers are ported to `v2/`:
+
+| Driver   | Interfaces                                        |
+| -------- | ------------------------------------------------- |
+| PCA9685  | `hal::pwm16`                                      |
+| TCA9548A | `hal::i2c`                                        |
+| TLA2528  | `hal::adc16`, `hal::input_pin`, `hal::output_pin` |
+
+> [!WARNING]
+> The `v2/` drivers have been ported but not yet tested on hardware. They pass
+> their unit tests and their demos build, but nobody has run them on a real
+> chip yet. If you try one, please open an issue with what you find.
+
+The `v2/` demos are in [`v2/demos/applications`](v2/demos/applications). They
+run on the `stm32f103c8`. To build them, create the package as `latest` for
+that chip, then build the demos:
+
+```bash
+conan create v2 --version=latest -pr:a hal/tc/llvm-23 -pr:h hal/mcu/stm32f103c8 --build=missing
+conan build v2/demos -pr:a hal/tc/llvm-23 -pr:h hal/mcu/stm32f103c8 --build=missing
+```
 
 ## 📚 Software APIs & Usage
 

@@ -68,4 +68,68 @@ private:
     }
   }
 };
+
+/**
+ * @brief Waiter that records how long it was asked to sleep, and doesn't
+ */
+class recording_waiter : public hal::blocking_waiter
+{
+public:
+  /// Every duration passed to `sleep_for()`, in order
+  std::vector<hal::time_duration> sleeps;
+
+private:
+  void driver_notify() noexcept override
+  {
+  }
+
+  void driver_block() override
+  {
+  }
+
+  bool driver_block_for(hal::time_duration) override
+  {
+    return true;
+  }
+
+  void driver_sleep_for(hal::time_duration p_duration) override
+  {
+    sleeps.push_back(p_duration);
+  }
+
+  void driver_clear() noexcept override
+  {
+  }
+};
+
+/// The waiter that `waiter_guard` installs
+inline recording_waiter installed_waiter;
+
+/// Installs `installed_waiter` as the waiter provider for the guard's
+/// lifetime, empty, and restores the previous provider after
+class waiter_guard
+{
+public:
+  waiter_guard()
+    : m_previous(hal::set_waiter_provider(&provider))
+  {
+    installed_waiter = recording_waiter{};
+  }
+
+  waiter_guard(waiter_guard const&) = delete;
+  waiter_guard& operator=(waiter_guard const&) = delete;
+
+  ~waiter_guard()
+  {
+    hal::set_waiter_provider(m_previous);
+  }
+
+private:
+  static hal::blocking_waiter& provider()
+  {
+    return installed_waiter;
+  }
+
+  hal::waiter_provider m_previous;
+};
 }  // namespace test
