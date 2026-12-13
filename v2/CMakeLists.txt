@@ -28,10 +28,12 @@ libhal_add_library(expander
     MODULES
         modules/hal.expander.cppm
         modules/pca9685.cppm
+        modules/slcan.cppm
         modules/tca9548a.cppm
         modules/tla2528.cppm
     SOURCES
         src/pca9685.cpp
+        src/slcan.cpp
         src/tca9548a.cpp
         src/tla2528.cpp
 )
@@ -47,6 +49,7 @@ libhal_install_library(expander NAMESPACE libhal PACKAGE_NAME libhal-expander)
 libhal_add_tests(expander
     TEST_NAMES
         pca9685
+        slcan
         tca9548a
         tla2528
     MODULES
