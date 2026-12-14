@@ -125,70 +125,20 @@ private:
 };
 
 /**
- * @brief CAN bus that records what is sent and set on it, and lets a test
- * make messages arrive
- *
- * It is both the transceiver and the bus manager, as one CAN controller's
- * driver would be.
+ * @brief CAN bus manager that records the baud rates set and the calls to
+ * `bus_on()`
  */
-class fake_can
-  : public hal::can_transceiver
-  , public hal::can_bus_manager
+class fake_can_bus_manager : public hal::can_bus_manager
 {
 public:
-  /// Every message sent, in order
-  std::vector<hal::can_message> sent;
   /// Every baud rate set, in order
   std::vector<hal::u32> baud_rates;
   /// How many times `bus_on()` was called
   int bus_on_calls = 0;
-  /// Sends throw `hal::timed_out`, as if no node acknowledged them
-  bool unacknowledged = false;
-  /// Sends throw `hal::operation_not_permitted` until `bus_on()`
-  bool bus_off = false;
 
-  /// @param p_capacity - the size of the receive buffer
-  explicit fake_can(std::size_t p_capacity = 8)
-    : m_buffer(p_capacity)
-  {
-  }
-
-  /// Make a message arrive, as if the bus delivered it
-  void receive(hal::can_message const& p_message)
-  {
-    m_buffer[m_count % m_buffer.size()] = p_message;
-    m_count++;
-  }
-
-  ~fake_can() = default;
+  ~fake_can_bus_manager() = default;
 
 private:
-  hal::hertz driver_baud_rate() override
-  {
-    return (baud_rates.empty() ? 0U : baud_rates.back()) * mp_units::si::hertz;
-  }
-
-  void driver_send(hal::can_message const& p_message) override
-  {
-    if (bus_off) {
-      throw hal::operation_not_permitted(this);
-    }
-    if (unacknowledged) {
-      throw hal::timed_out(this);
-    }
-    sent.push_back(p_message);
-  }
-
-  hal::circular_span<hal::can_message const> driver_receive_buffer() override
-  {
-    return std::span<hal::can_message const>(m_buffer);
-  }
-
-  hal::usize driver_receive_count() override
-  {
-    return m_count;
-  }
-
   /// Rates above 1 MHz throw `hal::operation_not_supported`
   void driver_baud_rate(hal::u32 p_hertz) override
   {
@@ -213,11 +163,7 @@ private:
   void driver_bus_on() override
   {
     bus_on_calls++;
-    bus_off = false;
   }
-
-  std::vector<hal::can_message> m_buffer;
-  hal::usize m_count = 0;
 };
 
 /**

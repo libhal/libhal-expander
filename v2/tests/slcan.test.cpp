@@ -21,9 +21,9 @@ import hal.expander;
 import test_expander;
 
 namespace {
-using hal::expander::slcan::adapter;
 using hal::expander::slcan::decode;
 using hal::expander::slcan::encode;
+using hal::expander::slcan::host;
 
 /// A frame's characters as the text they spell
 std::string text_of(hal::can_message const& p_message)
@@ -252,293 +252,298 @@ std::string written(test::fake_serial const& p_serial)
   return text;
 }
 
-void adapter_test()
+void host_test()
 {
   using namespace boost::ut;
+  using namespace mp_units::si::unit_symbols;
+
+  "the constructor sets the bus's baud rate"_test = []() {
+    // Setup
+    test::fake_serial serial;
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 4> buffer{};
+
+    // Exercise
+    host default_rate(serial, buffer, bus);
+    host given_rate(serial, buffer, bus, 500 * kHz);
+
+    // Verify
+    expect(std::vector<hal::u32>{ 100'000, 500'000 } == bus.baud_rates);
+    expect(that % 500'000 ==
+           given_rate.baud_rate().numerical_value_in(mp_units::si::hertz));
+  };
+
+  "the constructor rejects an empty buffer and a rate the bus can't make"_test =
+    []() {
+      // Setup
+      test::fake_serial serial;
+      test::fake_can_bus_manager bus;
+      std::array<hal::can_message, 4> buffer{};
+
+      // Exercise and verify
+      expect(throws<hal::argument_out_of_domain>(
+        [&]() { host empty(serial, std::span<hal::can_message>{}, bus); }));
+      expect(throws<hal::operation_not_supported>(
+        [&]() { host too_fast(serial, buffer, bus, 2 * MHz); }));
+    };
 
   "a lone carriage return succeeds"_test = []() {
     // Setup
     test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can);
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 4> buffer{};
+    host device(serial, buffer, bus);
 
     // Exercise
     serial.receive("\r\r");
-    auto const ran = device.poll();
+    auto const count = device.receive_count();
 
     // Verify
-    expect(that % true == ran);
+    expect(that % 0U == count);
     expect(that % std::string("\r\r") == written(serial));
   };
 
-  "poll() returns false when no whole command has arrived"_test = []() {
+  "a command is answered once it is whole"_test = []() {
     // Setup
     test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can);
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 4> buffer{};
+    host device(serial, buffer, bus);
 
     // Exercise
-    serial.receive("S6");
-    auto const ran = device.poll();
+    serial.receive("S");
+    (void)device.receive_count();
+    auto const before = written(serial);
+    serial.receive("6\r");
+    (void)device.receive_count();
 
     // Verify
-    expect(that % false == ran);
-    expect(that % std::string() == written(serial));
+    expect(that % std::string() == before);
+    expect(that % std::string("\r") == written(serial));
   };
 
   "V returns the version"_test = []() {
     // Setup
     test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can, 0x1013);
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 4> buffer{};
+    host device(serial, buffer, bus, 100 * kHz, 0x1013);
 
     // Exercise
     serial.receive("V\r");
-    (void)device.poll();
+    (void)device.receive_count();
 
     // Verify
     expect(that % std::string("V1013\r") == written(serial));
   };
 
-  "S sets a standard baud rate"_test = []() {
+  "S sets a standard baud rate on the bus"_test = []() {
     // Setup
     test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can);
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 4> buffer{};
+    host device(serial, buffer, bus);
 
     // Exercise
-    serial.receive("S0\rS6\rS8\rS9\rS\rS66\r");
-    (void)device.poll();
+    serial.receive("S0\rS6\rS9\rS\rS66\r");
+    (void)device.receive_count();
 
     // Verify
-    expect(that % std::string("\r\r\r\a\a\a") == written(serial));
-    expect(std::vector<hal::u32>{ 10'000, 500'000, 1'000'000 } ==
-           can.baud_rates);
+    expect(that % std::string("\r\r\a\a\a") == written(serial));
+    expect(std::vector<hal::u32>{ 100'000, 10'000, 500'000 } == bus.baud_rates);
+    expect(that % 500'000 ==
+           device.baud_rate().numerical_value_in(mp_units::si::hertz));
   };
 
   "s sets the baud rate from SJA1000 bit timing"_test = []() {
     // Setup
     test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can);
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 4> buffer{};
+    host device(serial, buffer, bus);
 
     // Exercise: 125 kHz, then 2.67 MHz (too fast), then a bad digit
     serial.receive("s031C\rs0000\rs03G1\r");
-    (void)device.poll();
+    (void)device.receive_count();
 
     // Verify
     expect(that % std::string("\r\a\a") == written(serial));
-    expect(std::vector<hal::u32>{ 125'000 } == can.baud_rates);
+    expect(std::vector<hal::u32>{ 100'000, 125'000 } == bus.baud_rates);
+    expect(that % 125'000 ==
+           device.baud_rate().numerical_value_in(mp_units::si::hertz));
   };
 
-  "O opens the channel and calls bus_on()"_test = []() {
+  "O opens the channel and rejoins the bus"_test = []() {
     // Setup
     test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can);
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 4> buffer{};
+    host device(serial, buffer, bus);
 
     // Exercise: open, open again, close, close again
     serial.receive("O\rO\rC\rC\r");
-    (void)device.poll();
+    (void)device.receive_count();
 
     // Verify
     expect(that % std::string("\r\a\r\a") == written(serial));
-    expect(that % 1 == can.bus_on_calls);
+    expect(that % 1 == bus.bus_on_calls);
   };
 
   "settings can't change while the channel is open"_test = []() {
     // Setup
     test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can);
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 4> buffer{};
+    host device(serial, buffer, bus);
 
     // Exercise
     serial.receive("O\rS6\rs031C\rM1\rm1\r");
-    (void)device.poll();
+    (void)device.receive_count();
 
     // Verify
     expect(that % std::string("\r\a\a\a\a") == written(serial));
-    expect(can.baud_rates.empty());
+    expect(std::vector<hal::u32>{ 100'000 } == bus.baud_rates);
   };
 
-  "frames are sent only while the channel is open"_test = []() {
+  "frames from the host are received only while the channel is open"_test =
+    []() {
+      // Setup
+      test::fake_serial serial;
+      test::fake_can_bus_manager bus;
+      std::array<hal::can_message, 4> buffer{};
+      host device(serial, buffer, bus);
+
+      // Exercise
+      serial.receive("t1231AA\rO\rt1231AA\rT000004561BB\rr1232\rt12G1AA\r");
+      auto const count = device.receive_count();
+      auto const received = device.receive_buffer();
+
+      // Verify
+      expect(that % std::string("\a\r\r\r\r\a") == written(serial));
+      expect(that % 3U == count);
+      expect(that % 0x123U == received[0].id);
+      expect(that % 0xAAU == received[0].payload[0]);
+      expect(that % true == received[1].extended);
+      expect(that % 0x456U == received[1].id);
+      expect(that % true == received[2].remote_request);
+      expect(that % 2U == received[2].length);
+    };
+
+  "the receive buffer wraps, the oldest frame first to go"_test = []() {
     // Setup
     test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can);
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 2> buffer{};
+    host device(serial, buffer, bus);
 
     // Exercise
-    serial.receive("t1231AA\rO\rt1231AA\rT000004561BB\rr1232\rt12G1AA\r");
-    (void)device.poll();
+    serial.receive("O\rt0010\rt0020\rt0030\r");
+    auto const count = device.receive_count();
+    auto const received = device.receive_buffer();
 
     // Verify
-    expect(that % std::string("\a\r\r\r\r\a") == written(serial));
-    expect(that % 3U == can.sent.size());
-    expect(that % 0x123U == can.sent[0].id);
-    expect(that % 0xAAU == can.sent[0].payload[0]);
-    expect(that % true == can.sent[1].extended);
-    expect(that % 0x456U == can.sent[1].id);
-    expect(that % true == can.sent[2].remote_request);
-    expect(that % 2U == can.sent[2].length);
+    expect(that % 3U == count);
+    expect(that % 0x002U == received[1].id);
+    expect(that % 0x003U == received[2].id);
   };
 
-  "a send that fails answers with a bell"_test = []() {
+  "send() writes to the host only while the channel is open"_test = []() {
     // Setup
     test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can);
-    serial.receive("O\r");
-    (void)device.poll();
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 4> buffer{};
+    host device(serial, buffer, bus);
 
     // Exercise
-    can.unacknowledged = true;
-    serial.receive("t1231AA\r");
-    (void)device.poll();
-    can.unacknowledged = false;
-    can.bus_off = true;
-    serial.receive("t1231AA\r");
-    (void)device.poll();
-
-    // Verify
-    expect(that % std::string("\r\a\a") == written(serial));
-    expect(can.sent.empty());
-  };
-
-  "closing and opening the channel rejoins the bus after bus-off"_test = []() {
-    // Setup
-    test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can);
+    device.send({ .id = 0x111, .length = 0 });
     serial.receive("O\r");
-    (void)device.poll();
-
-    // Exercise
-    can.bus_off = true;
-    serial.receive("t1231AA\rC\rO\rt1231AA\r");
-    (void)device.poll();
-
-    // Verify
-    expect(that % std::string("\r\a\r\r\r") == written(serial));
-    expect(that % 1U == can.sent.size());
-  };
-
-  "received messages are reported only while the channel is open"_test = []() {
-    // Setup
-    test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can);
-
-    // Exercise: one message before opening, one after
-    can.receive({ .id = 0x111, .length = 1, .payload = { 0x11 } });
-    serial.receive("O\r");
-    (void)device.poll();
-    can.receive({ .id = 0x123, .length = 1, .payload = { 0xAA } });
-    (void)device.poll();
+    (void)device.receive_count();
+    device.send({ .id = 0x123, .length = 1, .payload = { 0xAA } });
     serial.receive("C\r");
-    (void)device.poll();
-    can.receive({ .id = 0x222, .length = 1, .payload = { 0x22 } });
-    (void)device.poll();
+    (void)device.receive_count();
+    device.send({ .id = 0x222, .length = 0 });
 
     // Verify
     expect(that % std::string("\rt1231AA\r\r") == written(serial));
   };
 
-  "the acceptance code and mask filter received messages"_test = []() {
+  "the acceptance code and mask filter what send() writes"_test = []() {
     // Setup
     test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can);
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 4> buffer{};
+    host device(serial, buffer, bus);
+    serial.receive("M120\rm7F0\rO\r");
+    (void)device.receive_count();
 
     // Exercise
-    serial.receive("M120\rm7F0\rO\r");
-    (void)device.poll();
-    can.receive({ .id = 0x123, .length = 0 });
-    can.receive({ .id = 0x133, .length = 0 });
-    can.receive({ .id = 0x0000'0125, .extended = true, .length = 0 });
-    (void)device.poll();
+    device.send({ .id = 0x123, .length = 0 });
+    device.send({ .id = 0x133, .length = 0 });
+    device.send({ .id = 0x0000'0125, .extended = true, .length = 0 });
 
     // Verify
     expect(that % std::string("\r\r\rt1230\rT000001250\r") == written(serial));
   };
 
-  "messages overwritten before poll() are skipped"_test = []() {
+  "F returns the status flags while the channel is open"_test = []() {
     // Setup
     test::fake_serial serial;
-    test::fake_can can(2);
-    adapter device(serial, can, can);
-    serial.receive("O\r");
-    (void)device.poll();
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 4> buffer{};
+    host device(serial, buffer, bus);
 
     // Exercise
-    for (hal::u8 id = 1; id <= 3; id++) {
-      can.receive({ .id = id, .length = 0 });
-    }
-    (void)device.poll();
-
-    // Verify
-    expect(that % std::string("\rt0020\rt0030\r") == written(serial));
-  };
-
-  "F returns the status flags"_test = []() {
-    // Setup
-    test::fake_serial serial;
-    test::fake_can can(2);
-    adapter device(serial, can, can);
-
-    // Exercise: closed, then open, then with the receive buffer full
     serial.receive("F\rO\rF\r");
-    (void)device.poll();
-    can.receive({ .id = 1 });
-    can.receive({ .id = 2 });
-    serial.receive("F\r");
-    (void)device.poll();
+    (void)device.receive_count();
 
     // Verify
-    expect(that % std::string("\a\rF00\rF01\rt0010\rt0020\r") ==
-           written(serial));
+    expect(that % std::string("\a\rF00\r") == written(serial));
   };
 
   "a line too long is answered with a bell, and the next one runs"_test = []() {
     // Setup
     test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can);
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 4> buffer{};
+    host device(serial, buffer, bus);
 
     // Exercise
     serial.receive(std::string(100, 'F') + "\rO\r");
-    (void)device.poll();
+    (void)device.receive_count();
 
     // Verify
     expect(that % std::string("\a\r") == written(serial));
-    expect(that % 1 == can.bus_on_calls);
+    expect(that % 1 == bus.bus_on_calls);
   };
 
   "a command that lost bytes to an overrun is answered with a bell"_test =
     []() {
       // Setup
       test::fake_serial serial(8);
-      test::fake_can can;
-      adapter device(serial, can, can);
+      test::fake_can_bus_manager bus;
+      std::array<hal::can_message, 4> buffer{};
+      host device(serial, buffer, bus);
 
       // Exercise: the line holding "S6" loses its first bytes; "O" is whole
       serial.receive("XXXXXXXS6\rO\r");
-      (void)device.poll();
+      (void)device.receive_count();
 
       // Verify
       expect(that % std::string("\a\r") == written(serial));
-      expect(can.baud_rates.empty());
-      expect(that % 1 == can.bus_on_calls);
+      expect(std::vector<hal::u32>{ 100'000 } == bus.baud_rates);
+      expect(that % 1 == bus.bus_on_calls);
     };
 
   "unknown commands are answered with a bell"_test = []() {
     // Setup
     test::fake_serial serial;
-    test::fake_can can;
-    adapter device(serial, can, can);
+    test::fake_can_bus_manager bus;
+    std::array<hal::can_message, 4> buffer{};
+    host device(serial, buffer, bus);
 
     // Exercise
     serial.receive("N\rZ1\rx\r");
-    (void)device.poll();
+    (void)device.receive_count();
 
     // Verify
     expect(that % std::string("\a\a\a") == written(serial));
@@ -550,5 +555,5 @@ int main()
 {
   encode_test();
   decode_test();
-  adapter_test();
+  host_test();
 }
