@@ -43,21 +43,6 @@ constexpr std::array<baud_command, 9> baud_commands{ {
   { .baud_rate = 800'000, .digit = '7' },
   { .baud_rate = 1'000'000, .digit = '8' },
 } };
-
-/// "Sn\r": set the rate to the one that digit stands for
-/// @throws hal::operation_not_supported - if the device has no such rate
-std::array<hal::byte, 3> baud_rate_command(hal::u32 p_hertz,
-                                           void const* p_instance)
-{
-  auto const command =
-    std::ranges::find(baud_commands, p_hertz, &baud_command::baud_rate);
-  if (command == baud_commands.end()) {
-    throw hal::operation_not_supported(p_instance);
-  }
-  return { static_cast<hal::byte>('S'),
-           static_cast<hal::byte>(command->digit),
-           carriage_return };
-}
 }  // namespace
 
 canusb::canusb(hal::ref<hal::serial> p_serial,
@@ -66,18 +51,32 @@ canusb::canusb(hal::ref<hal::serial> p_serial,
   : m_serial(p_serial)
   , m_receive_buffer(p_receive_buffer)
   , m_serial_count(p_serial->receive_count())
-  , m_baud_rate(p_baud_rate.numerical_value_in(mp_units::si::hertz))
 {
   if (p_receive_buffer.empty()) {
     throw hal::argument_out_of_domain(this);
   }
-  auto const set_rate = baud_rate_command(m_baud_rate, this);
+  open(p_baud_rate.numerical_value_in(mp_units::si::hertz));
+}
 
-  // "C\r": close the channel, which the S command needs. The device answers
-  // with a bell if it was already closed, and replies aren't messages.
-  std::array const close{ static_cast<hal::byte>('C'), carriage_return };
-  m_serial->write({ close });
-  m_serial->write({ set_rate });
+void canusb::open(hal::u32 p_hertz)
+{
+  auto const command =
+    std::ranges::find(baud_commands, p_hertz, &baud_command::baud_rate);
+  if (command == baud_commands.end()) {
+    throw hal::operation_not_supported(this);
+  }
+
+  // "C\r" closes the channel, "Sn\r" sets the rate that digit stands for, and
+  // "O\r" opens the channel
+  std::array const text{ static_cast<hal::byte>('C'),
+                         carriage_return,
+                         static_cast<hal::byte>('S'),
+                         static_cast<hal::byte>(command->digit),
+                         carriage_return,
+                         static_cast<hal::byte>('O'),
+                         carriage_return };
+  m_serial->write({ text });
+  m_baud_rate = p_hertz;
 }
 
 hal::hertz canusb::driver_baud_rate()
@@ -87,9 +86,6 @@ hal::hertz canusb::driver_baud_rate()
 
 void canusb::driver_send(hal::can_message const& p_message)
 {
-  if (not m_open) {
-    throw hal::operation_not_permitted(this);
-  }
   m_serial->write({ slcan::encode(p_message).span() });
 }
 
@@ -159,13 +155,7 @@ canusb::bus_manager::bus_manager(hal::ref<canusb> p_canusb)
 
 void canusb::bus_manager::driver_baud_rate(hal::u32 p_hertz)
 {
-  if (m_canusb->m_open) {
-    throw hal::operation_not_permitted(this);
-  }
-
-  auto const set_rate = baud_rate_command(p_hertz, this);
-  m_canusb->m_serial->write({ set_rate });
-  m_canusb->m_baud_rate = p_hertz;
+  m_canusb->open(p_hertz);
 }
 
 void canusb::bus_manager::driver_filter_mode(hal::can_message_acceptance)
@@ -188,13 +178,5 @@ void canusb::bus_manager::driver_clear_bus_off() noexcept
 
 void canusb::bus_manager::driver_bus_on()
 {
-  if (m_canusb->m_open) {
-    return;
-  }
-
-  // "O\r": open the channel
-  std::array const text{ static_cast<hal::byte>('O'), carriage_return };
-  m_canusb->m_serial->write({ text });
-  m_canusb->m_open = true;
 }
 }  // namespace hal::expander

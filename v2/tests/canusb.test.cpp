@@ -44,7 +44,7 @@ void constructor_test()
 {
   using namespace boost::ut;
 
-  "canusb() closes the channel and sets 100 kHz by default"_test = []() {
+  "canusb() opens the channel at 100 kHz by default"_test = []() {
     // Setup
     test::fake_serial serial;
     std::array<hal::can_message, 4> buffer{};
@@ -53,13 +53,12 @@ void constructor_test()
     canusb driver(serial, buffer);
 
     // Verify
-    expect(that % 2U == serial.writes.size());
-    expect(that % std::string("C\r") == serial.writes[0]);
-    expect(that % std::string("S3\r") == serial.writes[1]);
+    expect(that % 1U == serial.writes.size());
+    expect(that % std::string("C\rS3\rO\r") == serial.writes[0]);
     expect(that % 100'000U == driver.baud_rate().numerical_value_in(Hz));
   };
 
-  "canusb() sets the baud rate it is given"_test = []() {
+  "canusb() opens the channel at the baud rate it is given"_test = []() {
     // Setup
     test::fake_serial serial;
     std::array<hal::can_message, 4> buffer{};
@@ -68,8 +67,8 @@ void constructor_test()
     canusb driver(serial, buffer, 500 * kHz);
 
     // Verify
-    expect(that % 2U == serial.writes.size());
-    expect(that % std::string("S6\r") == serial.writes[1]);
+    expect(that % 1U == serial.writes.size());
+    expect(that % std::string("C\rS6\rO\r") == serial.writes[0]);
     expect(that % 500'000U == driver.baud_rate().numerical_value_in(Hz));
   };
 
@@ -115,18 +114,18 @@ void bus_manager_test()
 {
   using namespace boost::ut;
 
-  "baud_rate() sends the S command for each rate"_test = []() {
+  "baud_rate() reopens the channel at each rate"_test = []() {
     // Setup
     constexpr std::array<std::pair<hal::u32, std::string_view>, 9> rates{ {
-      { 10'000, "S0\r" },
-      { 20'000, "S1\r" },
-      { 50'000, "S2\r" },
-      { 100'000, "S3\r" },
-      { 125'000, "S4\r" },
-      { 250'000, "S5\r" },
-      { 500'000, "S6\r" },
-      { 800'000, "S7\r" },
-      { 1'000'000, "S8\r" },
+      { 10'000, "C\rS0\rO\r" },
+      { 20'000, "C\rS1\rO\r" },
+      { 50'000, "C\rS2\rO\r" },
+      { 100'000, "C\rS3\rO\r" },
+      { 125'000, "C\rS4\rO\r" },
+      { 250'000, "C\rS5\rO\r" },
+      { 500'000, "C\rS6\rO\r" },
+      { 800'000, "C\rS7\rO\r" },
+      { 1'000'000, "C\rS8\rO\r" },
     } };
 
     for (auto const& [rate, command] : rates) {
@@ -165,7 +164,7 @@ void bus_manager_test()
       expect(that % 100'000U == driver.baud_rate().numerical_value_in(Hz));
     };
 
-  "bus_on() opens the channel once"_test = []() {
+  "bus_on() sends nothing: the channel is already open"_test = []() {
     // Setup
     test::fake_serial serial;
     std::array<hal::can_message, 2> buffer{};
@@ -175,28 +174,28 @@ void bus_manager_test()
 
     // Exercise
     manager.bus_on();
-    manager.bus_on();
 
     // Verify
-    expect(that % 1U == serial.writes.size());
-    expect(that % std::string("O\r") == serial.writes[0]);
+    expect(that % true == serial.writes.empty());
   };
 
-  "baud_rate() can't change the rate of an open channel"_test = []() {
+  "send() still works after baud_rate() changes the rate"_test = []() {
     // Setup
     test::fake_serial serial;
     std::array<hal::can_message, 2> buffer{};
-    canusb driver(serial, buffer);
+    canusb driver(serial, buffer, 500 * kHz);
     canusb::bus_manager manager(driver);
     serial.writes.clear();  // the constructor's commands
-    manager.baud_rate(500'000);
-    manager.bus_on();
 
-    // Exercise and verify
-    expect(throws<hal::operation_not_permitted>(
-      [&] { manager.baud_rate(250'000); }));
+    // Exercise
+    manager.baud_rate(250'000);
+    driver.send(message(0x111, 0xAA));
+
+    // Verify
     expect(that % 2U == serial.writes.size());
-    expect(that % 500'000U == driver.baud_rate().numerical_value_in(Hz));
+    expect(that % std::string("C\rS5\rO\r") == serial.writes[0]);
+    expect(that % std::string("t1111AA\r") == serial.writes[1]);
+    expect(that % 250'000U == driver.baud_rate().numerical_value_in(Hz));
   };
 
   "filter_mode() accepts every mode and sends nothing"_test = []() {
@@ -240,28 +239,12 @@ void send_test()
 {
   using namespace boost::ut;
 
-  "send() throws until the channel is open"_test = []() {
-    // Setup
-    test::fake_serial serial;
-    std::array<hal::can_message, 2> buffer{};
-    canusb driver(serial, buffer);
-    canusb::bus_manager manager(driver);
-    serial.writes.clear();  // the constructor's commands
-
-    // Exercise and verify
-    expect(throws<hal::operation_not_permitted>(
-      [&] { driver.send(message(0x111, 1)); }));
-    expect(that % true == serial.writes.empty());
-  };
-
   "send() writes the message as a frame"_test = []() {
     // Setup
     test::fake_serial serial;
     std::array<hal::can_message, 2> buffer{};
     canusb driver(serial, buffer);
-    canusb::bus_manager manager(driver);
     serial.writes.clear();  // the constructor's commands
-    manager.bus_on();
 
     // Exercise
     driver.send({ .id = 0x111, .length = 3, .payload = { 0xAB, 0xCD, 0xEF } });
@@ -270,10 +253,10 @@ void send_test()
                   .remote_request = true,
                   .length = 4 });
 
-    // Verify: the open command, then the two frames
-    expect(that % 3U == serial.writes.size());
-    expect(that % std::string("t1113ABCDEF\r") == serial.writes[1]);
-    expect(that % std::string("R123456784\r") == serial.writes[2]);
+    // Verify
+    expect(that % 2U == serial.writes.size());
+    expect(that % std::string("t1113ABCDEF\r") == serial.writes[0]);
+    expect(that % std::string("R123456784\r") == serial.writes[1]);
   };
 }
 

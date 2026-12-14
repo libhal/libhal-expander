@@ -33,14 +33,11 @@ namespace hal::expander {
  * ```cpp
  * std::array<hal::can_message, 32> receive_buffer{};
  * hal::expander::canusb canusb(serial, receive_buffer, 500 * kHz);
- * hal::expander::canusb::bus_manager bus_manager(canusb);
  *
- * bus_manager.bus_on();
  * canusb.send({ .id = 0x111, .length = 1, .payload = { 0xAA } });
  * ```
  *
- * The device's channel starts closed: `bus_on()` on the bus manager opens it.
- * `send()` throws until it is open.
+ * The device's channel is open, and the driver bus-on, from construction.
  *
  * Messages are read from the serial port's receive buffer when
  * `receive_buffer()` or `receive_count()` is called, so the serial port's
@@ -59,8 +56,8 @@ public:
    * @brief Create a transceiver for the CANUSB device on a serial port
    *
    * Closes the device's channel, in case an earlier program left it open,
-   * and sets its baud rate. It ignores what the serial port received before
-   * it was made, and reads from then on.
+   * sets its baud rate and opens the channel. It ignores what the serial port
+   * received before it was made, and reads from then on.
    *
    * @param p_serial - the serial port the device is on, set to the rate the
    * device's own port uses (typically 115,200 baud). It must outlive the
@@ -88,14 +85,20 @@ private:
   static constexpr hal::usize max_line_size = 27;
 
   hal::hertz driver_baud_rate() override;
-  /**
-   * @throws hal::operation_not_permitted - if the channel isn't open:
-   * `bus_on()` hasn't been called on the bus manager
-   */
   void driver_send(hal::can_message const& p_message) override;
   hal::circular_span<hal::can_message const> driver_receive_buffer() override;
   hal::usize driver_receive_count() override;
 
+  /**
+   * @brief Close the channel, set the baud rate and open the channel again
+   *
+   * The S command only works on a closed channel. The device answers `C` with
+   * a bell if the channel was already closed, and replies aren't messages.
+   *
+   * @throws hal::operation_not_supported - if the device has no such rate.
+   * Nothing is sent.
+   */
+  void open(hal::u32 p_hertz);
   /// Takes what the serial port has received since the last call
   void read_serial();
   void accept(hal::byte p_character);
@@ -109,8 +112,7 @@ private:
   /// buffer's means the line was too long to be a frame.
   std::array<hal::byte, max_line_size> m_line{};
   hal::u8 m_line_size = 0;
-  hal::u32 m_baud_rate;
-  bool m_open = false;
+  hal::u32 m_baud_rate = 0;
 };
 
 /**
@@ -138,8 +140,9 @@ private:
   /**
    * @param p_hertz - one of 10,000, 20,000, 50,000, 100,000, 125,000, 250,000,
    * 500,000, 800,000 or 1,000,000
-   * @throws hal::operation_not_permitted - if the channel is open. Make a new
-   * driver to change the rate; its constructor closes the channel.
+   * Closes the channel, sets the rate and opens the channel again. Messages
+   * on the bus while it is closed are missed.
+   *
    * @throws hal::operation_not_supported - if the device has no such rate
    */
   void driver_baud_rate(hal::u32 p_hertz) override;
@@ -148,7 +151,8 @@ private:
   /// Keeps the callback. It is never called.
   void driver_on_bus_off(hal::can_bus_off_callback& p_callback) override;
   void driver_clear_bus_off() noexcept override;
-  /// Opens the channel. Does nothing if it is open.
+  /// Does nothing: the channel is open from construction, and the device
+  /// can't report bus-off.
   void driver_bus_on() override;
 
   hal::ref<canusb> m_canusb;
