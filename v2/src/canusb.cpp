@@ -55,10 +55,10 @@ canusb::canusb(hal::ref<hal::serial> p_serial,
   if (p_receive_buffer.empty()) {
     throw hal::argument_out_of_domain(this);
   }
-  open(p_baud_rate.numerical_value_in(mp_units::si::hertz));
+  reopen(p_baud_rate.numerical_value_in(mp_units::si::hertz));
 }
 
-void canusb::open(hal::u32 p_hertz)
+void canusb::reopen(hal::u32 p_hertz)
 {
   auto const command =
     std::ranges::find(baud_commands, p_hertz, &baud_command::baud_rate);
@@ -155,7 +155,7 @@ canusb::bus_manager::bus_manager(hal::ref<canusb> p_canusb)
 
 void canusb::bus_manager::driver_baud_rate(hal::u32 p_hertz)
 {
-  m_canusb->open(p_hertz);
+  m_canusb->reopen(p_hertz);
 }
 
 void canusb::bus_manager::driver_filter_mode(hal::can_message_acceptance)

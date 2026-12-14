@@ -98,7 +98,7 @@ private:
    * @throws hal::operation_not_supported - if the device has no such rate.
    * Nothing is sent.
    */
-  void open(hal::u32 p_hertz);
+  void reopen(hal::u32 p_hertz);
   /// Takes what the serial port has received since the last call
   void read_serial();
   void accept(hal::byte p_character);
