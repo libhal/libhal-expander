@@ -44,7 +44,7 @@ void constructor_test()
 {
   using namespace boost::ut;
 
-  "canusb() sends nothing"_test = []() {
+  "canusb() closes the channel and sets 100 kHz by default"_test = []() {
     // Setup
     test::fake_serial serial;
     std::array<hal::can_message, 4> buffer{};
@@ -53,9 +53,37 @@ void constructor_test()
     canusb driver(serial, buffer);
 
     // Verify
-    expect(that % true == serial.writes.empty());
-    expect(that % 125'000U == driver.baud_rate().numerical_value_in(Hz));
+    expect(that % 2U == serial.writes.size());
+    expect(that % std::string("C\r") == serial.writes[0]);
+    expect(that % std::string("S3\r") == serial.writes[1]);
+    expect(that % 100'000U == driver.baud_rate().numerical_value_in(Hz));
   };
+
+  "canusb() sets the baud rate it is given"_test = []() {
+    // Setup
+    test::fake_serial serial;
+    std::array<hal::can_message, 4> buffer{};
+
+    // Exercise
+    canusb driver(serial, buffer, 500 * kHz);
+
+    // Verify
+    expect(that % 2U == serial.writes.size());
+    expect(that % std::string("S6\r") == serial.writes[1]);
+    expect(that % 500'000U == driver.baud_rate().numerical_value_in(Hz));
+  };
+
+  "canusb() rejects a rate the device doesn't have and sends nothing"_test =
+    []() {
+      // Setup
+      test::fake_serial serial;
+      std::array<hal::can_message, 4> buffer{};
+
+      // Exercise and verify
+      expect(throws<hal::operation_not_supported>(
+        [&] { canusb driver(serial, buffer, 300 * kHz); }));
+      expect(that % true == serial.writes.empty());
+    };
 
   "canusb() needs room for a message"_test = []() {
     // Setup
@@ -106,6 +134,7 @@ void bus_manager_test()
       std::array<hal::can_message, 2> buffer{};
       canusb driver(serial, buffer);
       canusb::bus_manager manager(driver);
+      serial.writes.clear();  // the constructor's commands
 
       // Exercise
       manager.baud_rate(rate);
@@ -117,13 +146,14 @@ void bus_manager_test()
     }
   };
 
-  "baud_rate() rejects a rate the adapter doesn't have and sends nothing"_test =
+  "baud_rate() rejects a rate the device doesn't have and sends nothing"_test =
     []() {
       // Setup
       test::fake_serial serial;
       std::array<hal::can_message, 2> buffer{};
       canusb driver(serial, buffer);
       canusb::bus_manager manager(driver);
+      serial.writes.clear();  // the constructor's commands
 
       // Exercise and verify
       for (hal::u32 const rate : { 0U, 1'000U, 300'000U, 1'000'001U }) {
@@ -132,7 +162,7 @@ void bus_manager_test()
           << rate;
       }
       expect(that % true == serial.writes.empty());
-      expect(that % 125'000U == driver.baud_rate().numerical_value_in(Hz));
+      expect(that % 100'000U == driver.baud_rate().numerical_value_in(Hz));
     };
 
   "bus_on() opens the channel once"_test = []() {
@@ -141,6 +171,7 @@ void bus_manager_test()
     std::array<hal::can_message, 2> buffer{};
     canusb driver(serial, buffer);
     canusb::bus_manager manager(driver);
+    serial.writes.clear();  // the constructor's commands
 
     // Exercise
     manager.bus_on();
@@ -157,6 +188,7 @@ void bus_manager_test()
     std::array<hal::can_message, 2> buffer{};
     canusb driver(serial, buffer);
     canusb::bus_manager manager(driver);
+    serial.writes.clear();  // the constructor's commands
     manager.baud_rate(500'000);
     manager.bus_on();
 
@@ -173,6 +205,7 @@ void bus_manager_test()
     std::array<hal::can_message, 2> buffer{};
     canusb driver(serial, buffer);
     canusb::bus_manager manager(driver);
+    serial.writes.clear();  // the constructor's commands
 
     // Exercise
     manager.filter_mode(hal::can_message_acceptance::none);
@@ -213,6 +246,7 @@ void send_test()
     std::array<hal::can_message, 2> buffer{};
     canusb driver(serial, buffer);
     canusb::bus_manager manager(driver);
+    serial.writes.clear();  // the constructor's commands
 
     // Exercise and verify
     expect(throws<hal::operation_not_permitted>(
@@ -226,6 +260,7 @@ void send_test()
     std::array<hal::can_message, 2> buffer{};
     canusb driver(serial, buffer);
     canusb::bus_manager manager(driver);
+    serial.writes.clear();  // the constructor's commands
     manager.bus_on();
 
     // Exercise

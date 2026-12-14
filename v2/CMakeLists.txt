@@ -56,7 +56,7 @@ libhal_add_tests(expander
         tca9548a
         tla2528
     MODULES
-        tests/fake_i2c.cppm
+        tests/test_expander.cppm
     LINK_LIBRARIES
         libhal::libhal
         libhal::util

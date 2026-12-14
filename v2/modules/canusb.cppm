@@ -20,28 +20,27 @@ import hal;
 
 namespace hal::expander {
 /**
- * @brief CANUSB driver: a CAN transceiver over a USB-to-CAN adapter's serial
- * port
+ * @brief CANUSB driver: a CAN transceiver for a CANUSB device on a serial
+ * line
  *
- * Cheap USB-to-CAN adapters speak the Lawicel (SLCAN) protocol over a serial
- * port: the adapter shows up as a UART, and CAN frames cross it as lines of
- * text. This driver is the `hal::can_transceiver` for such an adapter, so
- * an application, or a device driver that takes a `hal::can_transceiver`, can
- * use a laptop or a microcontroller's UART as a node on a CAN bus. Despite the
- * name, anything that carries the text works, USB or a plain UART or RS232.
+ * Use it when a CANUSB device is connected over a serial line. To send a CAN
+ * message, the driver converts it into the ASCII command that tells the
+ * CANUSB device to send that message on its CAN bus. The device reports each
+ * message it receives as a line of ASCII, which the driver converts back into
+ * a `hal::can_message`. These are the Lawicel (SLCAN) commands that most
+ * USB-to-CAN adapters understand.
  *
  * ```cpp
  * std::array<hal::can_message, 32> receive_buffer{};
- * hal::expander::canusb canusb(serial, receive_buffer);
+ * hal::expander::canusb canusb(serial, receive_buffer, 500 * kHz);
  * hal::expander::canusb::bus_manager bus_manager(canusb);
  *
- * bus_manager.baud_rate(500'000);
  * bus_manager.bus_on();
  * canusb.send({ .id = 0x111, .length = 1, .payload = { 0xAA } });
  * ```
  *
- * The adapter starts closed: set the baud rate with the bus manager, then
- * `bus_on()`, which opens the channel. `send()` throws until it is open.
+ * The device's channel starts closed: `bus_on()` on the bus manager opens it.
+ * `send()` throws until it is open.
  *
  * Messages are read from the serial port's receive buffer when
  * `receive_buffer()` or `receive_count()` is called, so the serial port's
@@ -56,26 +55,28 @@ export class canusb final : public hal::can_transceiver
 public:
   class bus_manager;
 
-  /// The rate reported until a bus manager sets one. Adapters differ in the
-  /// rate they start at, and the protocol can't ask.
-  static constexpr hal::u32 assumed_baud_rate = 125'000;
-
   /**
-   * @brief Create a transceiver for the adapter on a serial port
+   * @brief Create a transceiver for the CANUSB device on a serial port
    *
-   * Doesn't send anything. It ignores what the serial port received before it
-   * was made, and reads from then on.
+   * Closes the device's channel, in case an earlier program left it open,
+   * and sets its baud rate. It ignores what the serial port received before
+   * it was made, and reads from then on.
    *
-   * @param p_serial - the serial port the adapter is on, set to the rate the
-   * adapter's own port uses (typically 115,200 baud). It must outlive the
+   * @param p_serial - the serial port the device is on, set to the rate the
+   * device's own port uses (typically 115,200 baud). It must outlive the
    * driver.
    * @param p_receive_buffer - where received messages go, the oldest
    * overwritten first. It must outlive the driver and hold at least one
    * message.
+   * @param p_baud_rate - the CAN bus's baud rate: one of 10, 20, 50, 100, 125,
+   * 250, 500 or 800 kHz, or 1 MHz
    * @throws hal::argument_out_of_domain - if `p_receive_buffer` is empty
+   * @throws hal::operation_not_supported - if the device has no such rate.
+   * Nothing is sent.
    */
   canusb(hal::ref<hal::serial> p_serial [[clang::lifetimebound]],
-         std::span<hal::can_message> p_receive_buffer [[clang::lifetimebound]]);
+         std::span<hal::can_message> p_receive_buffer [[clang::lifetimebound]],
+         hal::hertz p_baud_rate = 100'000 * mp_units::si::hertz);
 
   canusb(canusb const&) = delete;
   canusb& operator=(canusb const&) = delete;
@@ -108,16 +109,16 @@ private:
   /// buffer's means the line was too long to be a frame.
   std::array<hal::byte, max_line_size> m_line{};
   hal::u8 m_line_size = 0;
-  hal::u32 m_baud_rate = assumed_baud_rate;
+  hal::u32 m_baud_rate;
   bool m_open = false;
 };
 
 /**
- * @brief The CANUSB adapter's bus manager: baud rate, filter mode, bus-off
+ * @brief The CANUSB device's bus manager: baud rate, filter mode, bus-off
  *
  * Constructed from a `canusb`, which must outlive it.
  *
- * The adapter has no way to report bus-off or to filter on its own: the filter
+ * The device has no way to report bus-off or to filter on its own: the filter
  * mode is accepted and ignored, so every message is received, and the bus-off
  * callback is kept and never called. It isn't suitable for anything that needs
  * either.
@@ -137,9 +138,9 @@ private:
   /**
    * @param p_hertz - one of 10,000, 20,000, 50,000, 100,000, 125,000, 250,000,
    * 500,000, 800,000 or 1,000,000
-   * @throws hal::operation_not_permitted - if the channel is open. Close the
-   * adapter and make a new driver to change the rate.
-   * @throws hal::operation_not_supported - if the adapter has no such rate
+   * @throws hal::operation_not_permitted - if the channel is open. Make a new
+   * driver to change the rate; its constructor closes the channel.
+   * @throws hal::operation_not_supported - if the device has no such rate
    */
   void driver_baud_rate(hal::u32 p_hertz) override;
   /// Does nothing: every message is accepted
