@@ -27,11 +27,13 @@ libhal_project_init()
 libhal_add_library(expander
     MODULES
         modules/hal.expander.cppm
+        modules/canusb.cppm
         modules/pca9685.cppm
         modules/slcan.cppm
         modules/tca9548a.cppm
         modules/tla2528.cppm
     SOURCES
+        src/canusb.cpp
         src/pca9685.cpp
         src/slcan.cpp
         src/tca9548a.cpp
@@ -48,12 +50,13 @@ libhal_apply_compile_options(expander)
 libhal_install_library(expander NAMESPACE libhal PACKAGE_NAME libhal-expander)
 libhal_add_tests(expander
     TEST_NAMES
+        canusb
         pca9685
         slcan
         tca9548a
         tla2528
     MODULES
-        tests/fake_i2c.cppm
+        tests/test_expander.cppm
     LINK_LIBRARIES
         libhal::libhal
         libhal::util
