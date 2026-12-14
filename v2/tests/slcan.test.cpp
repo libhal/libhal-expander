@@ -257,21 +257,25 @@ void host_test()
   using namespace boost::ut;
   using namespace mp_units::si::unit_symbols;
 
-  "the constructor sets the bus's baud rate"_test = []() {
-    // Setup
-    test::fake_serial serial;
-    test::fake_can_bus_manager bus;
-    std::array<hal::can_message, 4> buffer{};
+  "the constructor sets the bus's baud rate and lets every message through"_test =
+    []() {
+      // Setup
+      test::fake_serial serial;
+      test::fake_can_bus_manager bus;
+      std::array<hal::can_message, 4> buffer{};
 
-    // Exercise
-    host default_rate(serial, buffer, bus);
-    host given_rate(serial, buffer, bus, 500 * kHz);
+      // Exercise
+      host default_rate(serial, buffer, bus);
+      host given_rate(serial, buffer, bus, 500 * kHz);
 
-    // Verify
-    expect(std::vector<hal::u32>{ 100'000, 500'000 } == bus.baud_rates);
-    expect(that % 500'000 ==
-           given_rate.baud_rate().numerical_value_in(mp_units::si::hertz));
-  };
+      // Verify
+      expect(std::vector<hal::u32>{ 100'000, 500'000 } == bus.baud_rates);
+      expect(that % 500'000 ==
+             given_rate.baud_rate().numerical_value_in(mp_units::si::hertz));
+      expect(std::vector{ hal::can_message_acceptance::all,
+                          hal::can_message_acceptance::all } ==
+             bus.filter_modes);
+    };
 
   "the constructor rejects an empty buffer and a rate the bus can't make"_test =
     []() {

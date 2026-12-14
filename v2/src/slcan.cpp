@@ -189,6 +189,9 @@ host::host(hal::ref<hal::serial> p_serial,
   }
   m_baud_rate = p_baud_rate.numerical_value_in(mp_units::si::hertz);
   m_bus_manager->baud_rate(m_baud_rate);
+  // The acceptance filter runs in software, so the hardware lets every message
+  // through
+  m_bus_manager->filter_mode(hal::can_message_acceptance::all);
 }
 
 hal::hertz host::driver_baud_rate()
