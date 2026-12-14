@@ -320,6 +320,20 @@ void receive_test()
     expect(that % 0xAAU == driver.receive_buffer()[0].payload[0]);
   };
 
+  "a frame right after a bell is read"_test = []() {
+    // Setup
+    test::fake_serial serial;
+    std::array<hal::can_message, 4> buffer{};
+    canusb driver(serial, buffer);
+
+    // Exercise: a failed command's bell has no carriage return after it
+    serial.receive("\at1231AA\r");
+
+    // Verify
+    expect(that % 1U == driver.receive_count());
+    expect(that % 0x123U == driver.receive_buffer()[0].id);
+  };
+
   "a line too long to be a frame is dropped, and the next one read"_test =
     []() {
       // Setup

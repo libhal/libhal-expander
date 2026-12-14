@@ -24,6 +24,7 @@ import :slcan;
 namespace hal::expander {
 namespace {
 constexpr hal::byte carriage_return = '\r';
+constexpr hal::byte bell = '\a';
 
 struct baud_command
 {
@@ -124,6 +125,13 @@ void canusb::read_serial()
 
 void canusb::accept(hal::byte p_character)
 {
+  // The device answers a command that failed with a bell alone, without a
+  // carriage return, so a bell ends a line too
+  if (p_character == bell) {
+    m_line_size = 0;
+    return;
+  }
+
   if (p_character != carriage_return) {
     // One past the buffer's end marks a line too long to be a frame
     if (m_line_size <= m_line.size()) {
@@ -135,8 +143,8 @@ void canusb::accept(hal::byte p_character)
     return;
   }
 
-  // The device answers every command with a carriage return or a bell, which
-  // aren't frames and are dropped here
+  // Replies to commands, such as a lone carriage return or `V1013`, aren't
+  // frames, so decode() drops them
   if (m_line_size <= m_line.size()) {
     auto const message =
       slcan::decode(std::span<hal::byte const>(m_line).first(m_line_size));
