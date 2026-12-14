@@ -125,6 +125,48 @@ private:
 };
 
 /**
+ * @brief CAN bus manager that records the baud rates set and the calls to
+ * `bus_on()`
+ */
+class fake_can_bus_manager : public hal::can_bus_manager
+{
+public:
+  /// Every baud rate set, in order
+  std::vector<hal::u32> baud_rates;
+  /// How many times `bus_on()` was called
+  int bus_on_calls = 0;
+
+  ~fake_can_bus_manager() = default;
+
+private:
+  /// Rates above 1 MHz throw `hal::operation_not_supported`
+  void driver_baud_rate(hal::u32 p_hertz) override
+  {
+    if (p_hertz > 1'000'000) {
+      throw hal::operation_not_supported(this);
+    }
+    baud_rates.push_back(p_hertz);
+  }
+
+  void driver_filter_mode(hal::can_message_acceptance) override
+  {
+  }
+
+  void driver_on_bus_off(hal::can_bus_off_callback&) override
+  {
+  }
+
+  void driver_clear_bus_off() noexcept override
+  {
+  }
+
+  void driver_bus_on() override
+  {
+    bus_on_calls++;
+  }
+};
+
+/**
  * @brief Waiter that records how long it was asked to sleep, and doesn't
  */
 class recording_waiter : public hal::blocking_waiter
