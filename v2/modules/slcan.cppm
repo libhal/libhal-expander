@@ -158,9 +158,10 @@ export constexpr std::array<hal::u32, 9> baud_rates{
  *
  * `send()` writes a message to the host only while the channel is open and
  * the message passes the acceptance filter: `(id & mask) == (code & mask)`.
- * The filter compares IDs only, so it applies to standard and extended
- * messages alike. Unlike the SJA1000's mask, a set mask bit means "must
- * match". The default mask, 0, passes every message.
+ * The filter runs in software, on what the bus's hardware filters let through,
+ * which the constructor sets to every message. It compares IDs only, so it
+ * applies to standard and extended messages alike. Unlike the SJA1000's mask, a
+ * set mask bit means "must match". The default mask, 0, passes every message.
  *
  * Commands are read from the serial port's receive buffer, and answered, when
  * `receive_buffer()` or `receive_count()` is called. The serial port's buffer
@@ -176,8 +177,10 @@ public:
    * @brief Make a transceiver for the host on a serial port, with the channel
    * closed
    *
-   * Sets the bus's baud rate. It ignores what the serial port received before
-   * it was made, and reads from then on.
+   * Sets the bus's baud rate, and lets every message through the bus's
+   * hardware filters (`hal::can_message_acceptance::all`), since the
+   * acceptance filter is applied in software. It ignores what the serial port
+   * received before it was made, and reads from then on.
    *
    * @param p_serial - the serial port the host is on. It must outlive this
    * object.

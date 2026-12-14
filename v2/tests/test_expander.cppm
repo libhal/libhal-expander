@@ -125,8 +125,8 @@ private:
 };
 
 /**
- * @brief CAN bus manager that records the baud rates set and the calls to
- * `bus_on()`
+ * @brief CAN bus manager that records the baud rates and filter modes set and
+ * the calls to `bus_on()`
  */
 class fake_can_bus_manager : public hal::can_bus_manager
 {
@@ -135,6 +135,8 @@ public:
   std::vector<hal::u32> baud_rates;
   /// How many times `bus_on()` was called
   int bus_on_calls = 0;
+  /// Every filter mode set, in order
+  std::vector<hal::can_message_acceptance> filter_modes;
 
   ~fake_can_bus_manager() = default;
 
@@ -148,8 +150,9 @@ private:
     baud_rates.push_back(p_hertz);
   }
 
-  void driver_filter_mode(hal::can_message_acceptance) override
+  void driver_filter_mode(hal::can_message_acceptance p_accept) override
   {
+    filter_modes.push_back(p_accept);
   }
 
   void driver_on_bus_off(hal::can_bus_off_callback&) override
