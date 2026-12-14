@@ -25,25 +25,6 @@ namespace hal::expander {
 namespace {
 constexpr hal::byte carriage_return = '\r';
 constexpr hal::byte bell = '\a';
-
-struct baud_command
-{
-  hal::u32 baud_rate;
-  char digit;
-};
-
-/// The Lawicel `S` command's digit for each rate
-constexpr std::array<baud_command, 9> baud_commands{ {
-  { .baud_rate = 10'000, .digit = '0' },
-  { .baud_rate = 20'000, .digit = '1' },
-  { .baud_rate = 50'000, .digit = '2' },
-  { .baud_rate = 100'000, .digit = '3' },
-  { .baud_rate = 125'000, .digit = '4' },
-  { .baud_rate = 250'000, .digit = '5' },
-  { .baud_rate = 500'000, .digit = '6' },
-  { .baud_rate = 800'000, .digit = '7' },
-  { .baud_rate = 1'000'000, .digit = '8' },
-} };
 }  // namespace
 
 canusb::canusb(hal::ref<hal::serial> p_serial,
@@ -61,18 +42,19 @@ canusb::canusb(hal::ref<hal::serial> p_serial,
 
 void canusb::reopen(hal::u32 p_hertz)
 {
-  auto const command =
-    std::ranges::find(baud_commands, p_hertz, &baud_command::baud_rate);
-  if (command == baud_commands.end()) {
+  auto const rate = std::ranges::find(slcan::baud_rates, p_hertz);
+  if (rate == slcan::baud_rates.end()) {
     throw hal::operation_not_supported(this);
   }
+  auto const digit = static_cast<hal::byte>(
+    '0' + std::distance(slcan::baud_rates.begin(), rate));
 
   // "C\r" closes the channel, "Sn\r" sets the rate that digit stands for, and
   // "O\r" opens the channel
   std::array const text{ static_cast<hal::byte>('C'),
                          carriage_return,
                          static_cast<hal::byte>('S'),
-                         static_cast<hal::byte>(command->digit),
+                         digit,
                          carriage_return,
                          static_cast<hal::byte>('O'),
                          carriage_return };
