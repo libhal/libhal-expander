@@ -123,22 +123,33 @@ export constexpr std::array<hal::u32, 9> baud_rates{
  * before they were read, and catches the exceptions `bus.send()` throws when
  * no node acknowledges a message or the bus is off.
  *
- * The host's other commands act on the bus manager given to the constructor,
- * or on this transceiver. Each command is a line ending in a carriage return.
- * A command that succeeds is answered with `\r`, after any text it returns,
- * and one that fails or isn't supported with a bell (`\a`).
+ * This object controls the real bus through the bus manager given to its
+ * constructor, so it must be that manager's only user. Nothing else may
+ * change the bus's baud rate, filter mode or bus state while it lives.
  *
- * | Command               | Channel | Does | | --------------------- | -------
- * | ---------------------------------------- | | `Sn`                  | Closed
- * | Set baud rate `baud_rates[n]`            | | `sxxyy`               | Closed
- * | Set the baud rate from SJA1000 BTR0/BTR1 | | `Mxxxxxxxx`           | Closed
- * | Set the acceptance code                  | | `mxxxxxxxx`           | Closed
- * | Set the acceptance mask                  | | `O`                   | Closed
- * | Open the channel, rejoining the bus      | | `C`                   | Open
- * | Close the channel                        | | `F`                   | Open
- * | Return the status flags, always `F00`    | | `t`, `T`, `r` and `R` | Open
- * | Receive a frame, as `decode()` reads it  | | `V`                   | Any |
- * Return the version as `Vxxxx`            |
+ * Each command the host sends is a line ending in a carriage return. A
+ * command that succeeds is answered with `\r`, after any text it returns, and
+ * one that fails or isn't supported with a bell (`\a`).
+ *
+ * While the channel is closed:
+ *
+ * - `Sn` sets baud rate `baud_rates[n]`.
+ * - `sxxyy` sets the baud rate from SJA1000 registers BTR0 (`xx`) and BTR1
+ *   (`yy`).
+ * - `Mxxxxxxxx` sets the acceptance code.
+ * - `mxxxxxxxx` sets the acceptance mask.
+ * - `O` opens the channel, rejoining the bus if it was off.
+ *
+ * While the channel is open:
+ *
+ * - `C` closes the channel.
+ * - `F` returns the status flags, always `F00`.
+ * - `t`, `T`, `r` and `R` put a frame in the receive buffer, as `decode()`
+ *   reads it.
+ *
+ * At any time:
+ *
+ * - `V` returns the version as `Vxxxx`.
  *
  * A frame is answered with `\r` when it enters the receive buffer, before
  * the application sends it on, as a CANUSB answers when a frame enters its
@@ -174,7 +185,8 @@ public:
    * overwritten first. It must outlive this object and hold at least one
    * message.
    * @param p_bus_manager - the real CAN bus's manager, which the host's `S`,
-   * `s` and `O` commands control. It must outlive this object.
+   * `s` and `O` commands control. This object must be its only user, and it
+   * must outlive this object.
    * @param p_baud_rate - the bus's baud rate until the host sets one
    * @param p_version - what the `V` command returns, as four hexadecimal
    * digits
