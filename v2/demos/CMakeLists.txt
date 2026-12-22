@@ -57,11 +57,27 @@ set(DEMOS
     tla2528_output_pin
 )
 
+# These don't link printf(): they don't print through stdio, or only print plain
+# text, which the compiler turns into puts(). The option below would add it.
+set(DEMOS_WITHOUT_PRINTF
+    pca9685
+    tla2528_input_pin
+)
+
 foreach(demo IN LISTS DEMOS)
     libhal_add_executable(${demo}
         SOURCES applications/${demo}.cpp
         LINK_LIBRARIES startup_code
     )
+
+    if(NOT demo IN_LIST DEMOS_WITHOUT_PRINTF)
+        # The demos don't print floats, so link picolibc's printf() without them,
+        # which saves about 5 KB. It still prints 64-bit integers, and prints
+        # "*float*" for a float. To print floats, remove this option.
+        target_link_options(${demo} PRIVATE
+            LINKER:--defsym=vfprintf=__l_vfprintf
+        )
+    endif()
 
     target_link_libraries(${demo} PUBLIC
         libhal::libhal
