@@ -26,10 +26,9 @@ void application()
 {
   using namespace std::chrono_literals;
 
-  auto console = resources::console();
   auto i2c = resources::i2c();
 
-  hal::write(*console, "[tca9548a] I2C scanner starting\n");
+  std::printf("[tca9548a] I2C scanner starting\n");
 
   hal::no_op_lock lock;  // everything runs in one context
   hal::expander::tca9548a mux(i2c, lock);
@@ -39,16 +38,15 @@ void application()
       // An adapter selects its port before each transaction it forwards.
       hal::expander::tca9548a::i2c bus(mux, static_cast<hal::byte>(1U << port));
 
-      hal::print<32>(
-        *console, "\nDevices found on port %u:", static_cast<unsigned>(port));
+      std::printf("\nDevices found on port %u:", static_cast<unsigned>(port));
       // 0x00-0x07 and 0x78-0x7F are reserved addresses.
       for (hal::byte address = 0x08; address < 0x78; address++) {
         if (hal::probe(bus, address)) {
-          hal::print<8>(*console, " 0x%02X", static_cast<unsigned>(address));
+          std::printf(" 0x%02X", static_cast<unsigned>(address));
         }
       }
     }
-    hal::write(*console, "\n");
+    std::printf("\n");
     hal::sleep_for(1s);
   }
 }

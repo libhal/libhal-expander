@@ -29,10 +29,9 @@ void application()
   constexpr hal::pin_settings settings{ .resistor = hal::pin_resistor::none,
                                         .open_drain = false };
 
-  auto console = resources::console();
   auto i2c = resources::i2c();
 
-  hal::write(*console, "[tla2528] output pin demo: counting in binary\n");
+  std::printf("[tla2528] output pin demo: counting in binary\n");
 
   hal::no_op_lock lock;  // everything runs in one context
   hal::expander::tla2528 chip(i2c, lock);
@@ -54,7 +53,7 @@ void application()
     for (std::size_t bit = 0; bit < pins.size(); bit++) {
       pins[bit]->level(((count >> bit) & 1U) != 0);
     }
-    hal::print<16>(*console, "count: 0x%02X\n", static_cast<unsigned>(count));
+    std::printf("count: 0x%02X\n", static_cast<unsigned>(count));
     hal::sleep_for(200ms);
   }
 }
