@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+module;
+
+#include <cinttypes>
+
 module expander_demos;
 
 import std;
@@ -38,11 +42,11 @@ void application()
       // An adapter selects its port before each transaction it forwards.
       hal::expander::tca9548a::i2c bus(mux, static_cast<hal::byte>(1U << port));
 
-      std::printf("\nDevices found on port %u:", static_cast<unsigned>(port));
+      std::printf("\nDevices found on port %" PRIu8 ":", port);
       // 0x00-0x07 and 0x78-0x7F are reserved addresses.
       for (hal::byte address = 0x08; address < 0x78; address++) {
         if (hal::probe(bus, address)) {
-          std::printf(" 0x%02X", static_cast<unsigned>(address));
+          std::printf(" 0x%02" PRIX8, address);
         }
       }
     }

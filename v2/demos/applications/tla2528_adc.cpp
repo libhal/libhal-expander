@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+module;
+
+#include <cinttypes>
+
 module expander_demos;
 
 import std;
@@ -46,9 +50,7 @@ void application()
   while (true) {
     std::printf("\nvalues:\n");
     for (std::size_t pin = 0; pin < adcs.size(); pin++) {
-      std::printf("%u: 0x%04X\n",
-                  static_cast<unsigned>(pin),
-                  static_cast<unsigned>(adcs[pin]->read()));
+      std::printf("%zu: 0x%04" PRIX16 "\n", pin, adcs[pin]->read());
     }
     hal::sleep_for(500ms);
   }
