@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+module;
+
+#include <cinttypes>
+
 module expander_demos;
 
 import std;
@@ -25,10 +29,9 @@ void application()
 {
   using namespace std::chrono_literals;
 
-  auto console = resources::console();
   auto i2c = resources::i2c();
 
-  hal::write(*console, "[tla2528] ADC demo starting\n");
+  std::printf("[tla2528] ADC demo starting\n");
 
   hal::no_op_lock lock;  // everything runs in one context
   hal::expander::tla2528 chip(i2c, lock);
@@ -45,12 +48,9 @@ void application()
                                          &adc4, &adc5, &adc6, &adc7 };
 
   while (true) {
-    hal::write(*console, "\nvalues:\n");
+    std::printf("\nvalues:\n");
     for (std::size_t pin = 0; pin < adcs.size(); pin++) {
-      hal::print<32>(*console,
-                     "%u: 0x%04X\n",
-                     static_cast<unsigned>(pin),
-                     static_cast<unsigned>(adcs[pin]->read()));
+      std::printf("%zu: 0x%04" PRIX16 "\n", pin, adcs[pin]->read());
     }
     hal::sleep_for(500ms);
   }

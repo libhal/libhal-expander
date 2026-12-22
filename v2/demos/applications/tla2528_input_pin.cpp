@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+module;
+
+#include <cstdio>
+
 module expander_demos;
 
 import std;
@@ -26,10 +30,9 @@ void application()
 {
   using namespace std::chrono_literals;
 
-  auto console = resources::console();
   auto i2c = resources::i2c();
 
-  hal::write(*console, "[tla2528] input pin demo starting\n");
+  std::printf("[tla2528] input pin demo starting\n");
 
   hal::no_op_lock lock;  // everything runs in one context
   hal::expander::tla2528 chip(i2c, lock);
@@ -46,11 +49,12 @@ void application()
                                              &pin4, &pin5, &pin6, &pin7 };
 
   while (true) {
-    hal::write(*console, "levels (pin 0 first): ");
+    // fputs(), since a printf() of text without a '\n' links all of printf
+    std::fputs("levels (pin 0 first): ", stdout);
     for (auto* pin : pins) {
-      hal::write(*console, pin->level() ? "1" : "0");
+      std::putchar(pin->level() ? '1' : '0');
     }
-    hal::write(*console, "\n");
+    std::putchar('\n');
     hal::sleep_for(500ms);
   }
 }

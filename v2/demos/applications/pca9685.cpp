@@ -27,10 +27,9 @@ void application()
   using namespace std::chrono_literals;
   using namespace mp_units::si::unit_symbols;
 
-  auto console = resources::console();
   auto i2c = resources::i2c();
 
-  hal::write(*console, "[pca9685] Application Starting...\n");
+  std::printf("[pca9685] Application Starting...\n");
 
   hal::expander::pca9685 pca9685(i2c);
   pca9685.frequency(1 * kHz);
