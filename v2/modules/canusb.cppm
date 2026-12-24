@@ -18,7 +18,7 @@ import std;
 
 import hal;
 
-namespace hal::expander {
+namespace hal::expander::inline v2 {
 /**
  * @brief CANUSB driver: a CAN transceiver for a CANUSB device on a serial
  * line
@@ -158,4 +158,4 @@ private:
   hal::ref<canusb> m_canusb;
   hal::can_bus_off_callback* m_bus_off_callback = nullptr;
 };
-}  // namespace hal::expander
+}  // namespace hal::expander::inline v2

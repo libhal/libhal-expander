@@ -29,7 +29,7 @@ import scatter_span;
 
 import :tca9548a;
 
-namespace hal::expander {
+namespace hal::expander::inline v2 {
 namespace {
 constexpr hal::byte first_address = 0b111'0000;
 constexpr hal::byte last_address = 0b111'0111;
@@ -95,4 +95,4 @@ void tca9548a::i2c::driver_transaction(
   hal::write(*m_mux->m_i2c, m_mux->m_address, { control });
   m_mux->m_i2c->transaction(p_address, p_data_out, p_data_in);
 }
-}  // namespace hal::expander
+}  // namespace hal::expander::inline v2

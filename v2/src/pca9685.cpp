@@ -21,7 +21,7 @@ import hal.util;
 
 import :pca9685;
 
-namespace hal::expander {
+namespace hal::expander::inline v2 {
 namespace {
 // Registers
 constexpr hal::byte mode1_register = 0x00;
@@ -208,4 +208,4 @@ void pca9685::driver_duty_cycles(hal::u8 p_first,
     { std::span<hal::byte const>(
       buffer.data(), static_cast<std::size_t>(out - buffer.begin())) });
 }
-}  // namespace hal::expander
+}  // namespace hal::expander::inline v2

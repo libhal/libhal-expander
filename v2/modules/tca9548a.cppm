@@ -19,7 +19,7 @@ import std;
 import hal;
 import scatter_span;
 
-namespace hal::expander {
+namespace hal::expander::inline v2 {
 /**
  * @brief TCA9548A driver: 8 channel I2C multiplexer
  *
@@ -193,4 +193,4 @@ private:
   /// means that the port is acquired.
   hal::byte m_acquired_ports = 0;
 };
-}  // namespace hal::expander
+}  // namespace hal::expander::inline v2

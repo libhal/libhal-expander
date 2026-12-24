@@ -21,7 +21,7 @@ import hal.util;
 
 import :slcan;
 
-namespace hal::expander::slcan {
+namespace hal::expander::slcan::inline v2 {
 namespace {
 constexpr std::string_view hex_digits = "0123456789ABCDEF";
 
@@ -392,4 +392,4 @@ bool host::apply_baud_rate(hal::u32 p_hertz)
   m_baud_rate = p_hertz;
   return true;
 }
-}  // namespace hal::expander::slcan
+}  // namespace hal::expander::slcan::inline v2
