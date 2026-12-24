@@ -18,7 +18,7 @@ import std;
 
 import hal;
 
-namespace hal::expander::slcan {
+namespace hal::expander::slcan::inline v2 {
 /**
  * @brief The longest frame's text, with its carriage return: `T`, eight ID
  * digits, a length digit, sixteen data digits and `\r`
@@ -241,4 +241,4 @@ private:
   hal::u16 m_version;
   bool m_open = false;
 };
-}  // namespace hal::expander::slcan
+}  // namespace hal::expander::slcan::inline v2

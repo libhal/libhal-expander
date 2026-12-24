@@ -21,7 +21,7 @@ import hal;
 import :canusb;
 import :slcan;
 
-namespace hal::expander {
+namespace hal::expander::inline v2 {
 namespace {
 constexpr hal::byte carriage_return = '\r';
 constexpr hal::byte bell = '\a';
@@ -169,4 +169,4 @@ void canusb::bus_manager::driver_clear_bus_off() noexcept
 void canusb::bus_manager::driver_bus_on()
 {
 }
-}  // namespace hal::expander
+}  // namespace hal::expander::inline v2

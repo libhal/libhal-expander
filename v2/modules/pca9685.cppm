@@ -18,7 +18,7 @@ import std;
 
 import hal;
 
-namespace hal::expander {
+namespace hal::expander::inline v2 {
 /**
  * @brief PCA9685 driver: 16 channel, 12-bit PWM generator over I2C
  *
@@ -165,4 +165,4 @@ private:
   hal::ref<hal::i2c> m_i2c;
   hal::byte m_address;
 };
-}  // namespace hal::expander
+}  // namespace hal::expander::inline v2

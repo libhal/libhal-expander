@@ -18,7 +18,7 @@ import std;
 
 import hal;
 
-namespace hal::expander {
+namespace hal::expander::inline v2 {
 /**
  * @brief TLA2528 driver: 8 channel, 12-bit ADC with GPIO, over I2C
  *
@@ -324,4 +324,4 @@ private:
   /// where a bit value of 1 means that the pin is claimed.
   hal::byte m_claimed = 0;
 };
-}  // namespace hal::expander
+}  // namespace hal::expander::inline v2

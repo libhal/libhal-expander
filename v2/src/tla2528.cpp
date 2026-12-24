@@ -28,7 +28,7 @@ import hal.util;
 
 import :tla2528;
 
-namespace hal::expander {
+namespace hal::expander::inline v2 {
 namespace {
 /// The first byte of every command
 enum class opcode : hal::byte
@@ -329,4 +329,4 @@ void tla2528::output_pin::driver_level(bool p_high)
 {
   m_chip->output_level(m_pin, p_high);
 }
-}  // namespace hal::expander
+}  // namespace hal::expander::inline v2
