@@ -43,7 +43,9 @@ namespace hal::expander::inline v2 {
  * `receive_buffer()` or `receive_count()` is called, so the serial port's
  * buffer has to be large enough to hold what arrives between calls. Bytes it
  * overwrites before they are read are lost, and so are the messages in them.
- * Nothing is received without a call, and no interrupt is used.
+ * Nothing is received without a call.
+ *
+ * To run a callback for each message instead, construct a `canusb::interrupt`.
  *
  * Not safe to use from more than one context at a time.
  */
@@ -51,6 +53,7 @@ export class canusb final : public hal::can_transceiver
 {
 public:
   class bus_manager;
+  class interrupt;
 
   /**
    * @brief Create a transceiver for the CANUSB device on a serial port
@@ -105,7 +108,8 @@ private:
 
   hal::ref<hal::serial> m_serial;
   std::span<hal::can_message> m_receive_buffer;
-  hal::usize m_receive_count = 0;
+  /// Written by the serial port's callback while there's a subscriber
+  hal::usize volatile m_receive_count = 0;
   /// How much of what the serial port has received has been read
   hal::usize m_serial_count;
   /// The line being received, without its carriage return. A size above the
@@ -113,6 +117,9 @@ private:
   std::array<hal::byte, max_line_size> m_line{};
   hal::u8 m_line_size = 0;
   hal::u32 m_baud_rate = 0;
+  /// Reads the serial port and reports messages while it has a subscriber.
+  /// Null otherwise.
+  interrupt* m_interrupt = nullptr;
 };
 
 /**
@@ -157,5 +164,86 @@ private:
 
   hal::ref<canusb> m_canusb;
   hal::can_bus_off_callback* m_bus_off_callback = nullptr;
+};
+
+/**
+ * @brief Runs a callback for each message that a CANUSB device receives
+ *
+ * It needs the interrupt of the serial port that the device is on:
+ *
+ * ```cpp
+ * hal::expander::canusb canusb(serial, receive_buffer, 1 * MHz);
+ * hal::expander::canusb::interrupt interrupt(canusb, serial_interrupt);
+ *
+ * auto const subscription = interrupt.on_receive(my_callback, { .id = 0x111 });
+ * ```
+ *
+ * While there's a subscriber, messages are read from the serial port in the
+ * serial port's callback, and the subscriber's callback runs from there.
+ * Without one, `canusb` reads them when `receive_buffer()` or `receive_count()`
+ * is called, as usual. Every message goes in the receive buffer either way,
+ * also those that the subscriber's filter doesn't accept.
+ *
+ * The work grows with the amount of data: up to half of the serial port's
+ * receive buffer is converted in one callback.
+ *
+ * A message that arrives while the callback is being registered can be reported
+ * late, together with the next one.
+ *
+ * A `canusb` has one subscriber at a time, even with several `interrupt`
+ * objects.
+ */
+class canusb::interrupt final : public hal::can_interrupt
+{
+public:
+  /**
+   * @param p_canusb - the transceiver whose messages to report. It must
+   * outlive this object.
+   * @param p_serial_interrupt - the interrupt of the serial port that
+   * `p_canusb` uses. It must outlive this object, and support both
+   * `hal::serial_event::idle` and `hal::serial_event::high_water`. It's only
+   * subscribed to while this object has a subscriber.
+   */
+  interrupt(hal::ref<canusb> p_canusb [[clang::lifetimebound]],
+            hal::ref<hal::serial_interrupt> p_serial_interrupt
+            [[clang::lifetimebound]]);
+  interrupt(interrupt const&) = delete;
+  interrupt& operator=(interrupt const&) = delete;
+  interrupt(interrupt&&) = delete;
+  interrupt& operator=(interrupt&&) = delete;
+  ~interrupt();
+
+private:
+  friend class canusb;
+
+  /// Reads the messages when the serial port has received data
+  struct serial_callback final : hal::serial_receive_callback
+  {
+    explicit serial_callback(canusb& p_canusb);
+    void callback(hal::serial_event p_events) noexcept override;
+
+    canusb* m_canusb;
+  };
+
+  /**
+   * @throws hal::subscription_busy - if the canusb or the serial port has a
+   * subscriber already
+   * @throws hal::operation_not_supported - if the serial port's interrupt
+   * can't detect both events
+   */
+  void driver_on_receive(hal::can_receive_callback& p_callback,
+                         hal::can_receive_filter p_filter) override;
+  void driver_clear_receive() noexcept override;
+  /// Call the callback if its filter accepts the message
+  void report(hal::can_message const& p_message);
+
+  hal::ref<canusb> m_canusb;
+  hal::ref<hal::serial_interrupt> m_serial_interrupt;
+  serial_callback m_serial_callback;
+  hal::can_receive_callback* m_callback = nullptr;
+  hal::can_receive_filter m_filter{};
+  /// Destroyed first, so the serial port stops calling back before the rest
+  /// goes away
+  hal::subscription m_subscription;
 };
 }  // namespace hal::expander::inline v2
