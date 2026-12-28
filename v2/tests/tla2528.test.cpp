@@ -318,7 +318,7 @@ void adc_test()
     auto const sample = chip.adc_reading(3);
 
     // Verify: 12-bit 0xABC, repeated into 16 bits
-    expect(that % 0xABCA == sample);
+    expect(that % 0xABCA == sample.value());
     expect(wires(i2c) ==
            std::vector{ writes({ write_register, channel_sel, 3 }),
                         wire{ .written = {}, .read_size = 2 } });
@@ -351,11 +351,11 @@ void adc_test()
 
     // Exercise and verify
     i2c.read_queue = { 0x00, 0x00 };
-    expect(that % 0x0000 == chip.adc_reading(0));
+    expect(that % 0x0000 == chip.adc_reading(0).value());
     i2c.read_queue = { 0xFF, 0xF0 };
-    expect(that % 0xFFFF == chip.adc_reading(0));
+    expect(that % 0xFFFF == chip.adc_reading(0).value());
     i2c.read_queue = { 0x80, 0x00 };
-    expect(that % 0x8008 == chip.adc_reading(0));
+    expect(that % 0x8008 == chip.adc_reading(0).value());
   };
 
   "adc_reading() throws above pin 7 and doesn't touch the bus"_test = []() {
@@ -450,7 +450,7 @@ void adc_adapter_test()
     auto const sample = sensor.read();
 
     // Verify
-    expect(that % 0xFFFF == sample);
+    expect(that % 0xFFFF == sample.value());
     expect(wires(i2c) ==
            std::vector{ writes({ clear_bits, pin_cfg, 0x20 }),
                         writes({ write_register, channel_sel, 5 }),

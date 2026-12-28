@@ -181,15 +181,15 @@ public:
    * @brief Sample an analog input
    *
    * The 12-bit sample is scaled to 16 bits by repeating its top bits, as
-   * `hal::adc16` defines: 0 is 0 and full scale is 0xFFFF. The chip stretches
+   * `hal::adc16` defines: 0 is 0% and full scale is 100%. The chip stretches
    * the I2C clock while it converts.
    *
    * @param p_pin - the pin, 0 to 7. It must be an analog input.
-   * @return hal::u16 - the sample, from 0 for the chip's ground to 0xFFFF for
-   * its supply
+   * @return hal::upercent16 - the sample, from 0% for the chip's ground to 100%
+   * for its supply
    * @throws hal::argument_out_of_domain - if `p_pin` is above 7
    */
-  [[nodiscard]] hal::u16 adc_reading(hal::byte p_pin);
+  [[nodiscard]] hal::upercent16 adc_reading(hal::byte p_pin);
 
   /**
    * @brief One analog input pin of a TLA2528, as a `hal::adc16`
@@ -216,7 +216,7 @@ public:
     ~adc();
 
   private:
-    hal::u16 driver_read() override;
+    hal::upercent16 driver_read() override;
 
     hal::ref<tla2528> m_chip;
     hal::byte m_pin;
