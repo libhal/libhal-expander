@@ -50,7 +50,8 @@ void application()
   while (true) {
     std::printf("\nvalues:\n");
     for (std::size_t pin = 0; pin < adcs.size(); pin++) {
-      std::printf("%zu: 0x%04" PRIX16 "\n", pin, adcs[pin]->read());
+      auto const sample = adcs[pin]->read();
+      std::printf("%zu: 0x%04" PRIX16 "\n", pin, sample.value());
     }
     hal::sleep_for(500ms);
   }

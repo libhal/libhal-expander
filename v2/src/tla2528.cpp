@@ -189,7 +189,7 @@ hal::byte tla2528::input_levels()
   return registers(*m_i2c, m_address).read(register_address::gpi_value);
 }
 
-hal::u16 tla2528::adc_reading(hal::byte p_pin)
+hal::upercent16 tla2528::adc_reading(hal::byte p_pin)
 {
   throw_if_invalid_pin(p_pin);
   // NOLINTNEXTLINE(modernize-use-scoped-lock): see the include above
@@ -205,7 +205,8 @@ hal::u16 tla2528::adc_reading(hal::byte p_pin)
   auto const sample = (high << 4U) | (low >> 4U);
 
   // Repeat the sample's top bits below it, to fill 16 bits
-  return static_cast<hal::u16>((sample << 4U) | (sample >> 8U));
+  return hal::upercent16(
+    static_cast<hal::u16>((sample << 4U) | (sample >> 8U)));
 }
 
 void tla2528::throw_if_invalid_pin(hal::byte p_pin)
@@ -251,7 +252,7 @@ tla2528::adc::~adc()
   m_chip->release(m_pin);
 }
 
-hal::u16 tla2528::adc::driver_read()
+hal::upercent16 tla2528::adc::driver_read()
 {
   return m_chip->adc_reading(m_pin);
 }
