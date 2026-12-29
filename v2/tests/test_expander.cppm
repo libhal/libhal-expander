@@ -187,7 +187,12 @@ private:
   {
   }
 
-  bool driver_block_for(hal::time_duration) override
+  hal::u64 driver_start_timeout(hal::time_duration) override
+  {
+    return 0;
+  }
+
+  bool driver_block_until(timeout&) override
   {
     return true;
   }
