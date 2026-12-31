@@ -51,6 +51,13 @@ namespace hal::expander::inline v2 {
  * // Pass bus2 to a device driver in place of the upstream I2C bus.
  * ```
  *
+ * A device on a connected port is on the upstream bus too. It limits that bus's
+ * clock rate and can stretch its clock, so list it with the multiplexer:
+ *
+ * ```cpp
+ * hal::i2c_bus_slack<hal::expander::tca9548a, device_on_port_2>()
+ * ```
+ *
  * The lock passed to the constructor is held across each port selection and
  * the transaction that follows it. This ensures that an adapter in another
  * context can't change the selection in between and send this transaction to
@@ -117,6 +124,14 @@ public:
 
   /// Address with all three address pins (A0 to A2) tied to ground
   static constexpr hal::byte default_address = 0b111'0000;
+
+  /// The fastest I2C clock the chip supports (datasheet page 6). The devices on
+  /// its ports have limits of their own.
+  static constexpr hal::hertz max_clock_rate = 400'000 * mp_units::si::hertz;
+  /// The chip itself doesn't stretch the I2C clock, but a device on one of its
+  /// ports can.
+  static constexpr hal::time_duration max_clock_stretch =
+    hal::time_duration::zero();
 
   /**
    * @brief Create a driver for a TCA9548A
