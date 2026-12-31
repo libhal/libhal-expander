@@ -19,6 +19,7 @@ import std;
 import hal;
 
 namespace hal::expander::inline v2 {
+// TODO(#69): Remove the warning below once this is tested on hardware.
 /**
  * @brief PCA9685 driver: 16 channel, 12-bit PWM generator over I2C
  *

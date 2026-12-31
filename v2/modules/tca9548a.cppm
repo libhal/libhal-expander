@@ -20,6 +20,7 @@ import hal;
 import scatter_span;
 
 namespace hal::expander::inline v2 {
+// TODO(#68): Remove the warning below once this is tested on hardware.
 /**
  * @brief TCA9548A driver: 8 channel I2C multiplexer
  *

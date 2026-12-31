@@ -19,6 +19,7 @@ import std;
 import hal;
 
 namespace hal::expander::inline v2 {
+// TODO(#70): Remove the warning below once this is tested on hardware.
 /**
  * @brief TLA2528 driver: 8 channel, 12-bit ADC with GPIO, over I2C
  *
