@@ -17,10 +17,18 @@
 import std;
 
 import hal;
+import hal.util;
 import hal.expander;
 import test_expander;
 
 namespace {
+// The bus helpers accept the driver, and use its limits
+static_assert(hal::i2c_bus_rate<hal::expander::tla2528>(2'000'000 *
+                                                        mp_units::si::hertz) ==
+              1'000'000 * mp_units::si::hertz);
+static_assert(hal::i2c_bus_slack<hal::expander::tla2528>() ==
+              std::chrono::nanoseconds(1'001'400));
+
 using bytes = std::vector<hal::byte>;
 using pin_mode = hal::expander::tla2528::pin_mode;
 

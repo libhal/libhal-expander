@@ -17,11 +17,19 @@
 import std;
 
 import hal;
+import hal.util;
 import hal.expander;
 import scatter_span;
 import test_expander;
 
 namespace {
+// The bus helpers accept the driver, and use its limits
+static_assert(hal::i2c_bus_rate<hal::expander::tca9548a>(2'000'000 *
+                                                         mp_units::si::hertz) ==
+              400'000 * mp_units::si::hertz);
+static_assert(hal::i2c_bus_slack<hal::expander::tca9548a>() ==
+              std::chrono::nanoseconds(1'000'000));
+
 /// Every test that doesn't check the lock runs in one context
 hal::no_op_lock lock;
 

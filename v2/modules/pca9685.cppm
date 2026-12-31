@@ -101,6 +101,14 @@ public:
   /// Address with all six address pins (A0 to A5) tied to ground
   static constexpr hal::byte default_address = 0b100'0000;
 
+  /// The fastest I2C clock the chip supports (datasheet, "Dynamic
+  /// characteristics")
+  static constexpr hal::hertz max_clock_rate = 1'000'000 * mp_units::si::hertz;
+  /// The chip can't stretch the I2C clock, because its SCL pin is only an input
+  /// (datasheet, "Pin description").
+  static constexpr hal::time_duration max_clock_stretch =
+    hal::time_duration::zero();
+
   /**
    * @brief Create a driver for a PCA9685 and configure the chip
    *

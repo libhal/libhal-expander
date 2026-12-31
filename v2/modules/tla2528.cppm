@@ -80,6 +80,14 @@ public:
   /// Address with the address pin tied to ground
   static constexpr hal::byte default_address = 0x10;
 
+  /// The fastest I2C clock the chip supports (datasheet page 6). Its high-speed
+  /// mode is faster, but this driver doesn't use it.
+  static constexpr hal::hertz max_clock_rate = 1'000'000 * mp_units::si::hertz;
+  /// The chip stretches the I2C clock for one conversion when the driver reads
+  /// an analog input (datasheet page 6).
+  static constexpr hal::time_duration max_clock_stretch =
+    std::chrono::nanoseconds(1'400);
+
   /// The number of pins
   static constexpr hal::byte pin_count = 8;
 
