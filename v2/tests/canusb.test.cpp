@@ -35,6 +35,17 @@ struct counting_callback : hal::can_bus_off_callback
   }
 };
 
+/// A callback that keeps the messages it is called with
+struct message_log : hal::can_receive_callback
+{
+  std::vector<hal::can_message> messages;
+
+  void callback(hal::can_message const& p_message) noexcept override
+  {
+    messages.push_back(p_message);
+  }
+};
+
 hal::can_message message(hal::u32 p_id, hal::u8 p_first)
 {
   return { .id = p_id, .length = 1, .payload = { p_first } };
@@ -410,6 +421,99 @@ void receive_test()
     expect(that % 0x003U == driver.receive_buffer()[1].id);
   };
 }
+
+void interrupt_test()
+{
+  using namespace boost::ut;
+
+  "the callback gets the messages its filter accepts"_test = []() {
+    // Setup
+    test::fake_serial serial;
+    test::fake_serial_interrupt serial_interrupt;
+    std::array<hal::can_message, 8> buffer{};
+    canusb driver(serial, buffer);
+    canusb::interrupt interrupt(driver, serial_interrupt);
+    message_log log;
+    serial.receive("t1111AA\r");  // before there's a subscriber
+    auto const subscription =
+      interrupt.on_receive(log, { .id = 0x111, .mask = 0x1FFF'FFFF });
+
+    // Exercise: the second frame is only complete at the second event
+    serial.receive("t2221BB\rt11");
+    serial_interrupt.report(hal::serial_event::high_water);
+    expect(that % 0U == log.messages.size());
+    serial.receive("11CC\r");
+    serial_interrupt.report(hal::serial_event::idle);
+
+    // Verify
+    expect(fatal(that % 1U == log.messages.size()));
+    expect(that % 0x111U == log.messages[0].id);
+    expect(that % 0xCCU == log.messages[0].payload[0]);
+    // Every message is in the buffer
+    expect(that % 3U == driver.receive_count());
+    expect(that % 0x222U == driver.receive_buffer()[1].id);
+  };
+
+  "only the callback reads the port while there's a subscriber"_test = []() {
+    // Setup
+    test::fake_serial serial;
+    test::fake_serial_interrupt serial_interrupt;
+    std::array<hal::can_message, 8> buffer{};
+    canusb driver(serial, buffer);
+    canusb::interrupt interrupt(driver, serial_interrupt);
+    message_log log;
+    auto subscription = interrupt.on_receive(log);
+    serial.receive("t1111AA\r");
+
+    // Exercise + Verify
+    expect(that % 0U == driver.receive_count());
+    subscription.reset();
+    expect(not serial_interrupt.subscribed());
+    expect(that % 1U == driver.receive_count());
+    expect(that % 0U == log.messages.size());
+  };
+
+  "a canusb has one subscriber at a time"_test = []() {
+    // Setup
+    test::fake_serial serial;
+    test::fake_serial_interrupt serial_interrupt;
+    std::array<hal::can_message, 8> buffer{};
+    canusb driver(serial, buffer);
+    canusb::interrupt first(driver, serial_interrupt);
+    message_log log;
+    auto const subscription = first.on_receive(log);
+
+    // Exercise + Verify
+    {
+      canusb::interrupt second(driver, serial_interrupt);
+      expect(throws<hal::subscription_busy>(
+        [&]() { std::ignore = second.on_receive(log); }));
+    }
+    // Destroying the second didn't end the first's subscription
+    serial.receive("t1111AA\r");
+    serial_interrupt.report(hal::serial_event::idle);
+    expect(that % 1U == log.messages.size());
+  };
+
+  "a refused subscription leaves the canusb working"_test = []() {
+    // Setup
+    test::fake_serial serial;
+    test::fake_serial_interrupt serial_interrupt;
+    serial_interrupt.unsupported = hal::serial_event::high_water;
+    std::array<hal::can_message, 8> buffer{};
+    canusb driver(serial, buffer);
+    canusb::interrupt interrupt(driver, serial_interrupt);
+    message_log log;
+
+    // Exercise
+    expect(throws<hal::operation_not_supported>(
+      [&]() { std::ignore = interrupt.on_receive(log); }));
+
+    // Verify
+    serial.receive("t1111AA\r");
+    expect(that % 1U == driver.receive_count());
+  };
+}
 }  // namespace
 
 int main()
@@ -418,4 +522,5 @@ int main()
   bus_manager_test();
   send_test();
   receive_test();
+  interrupt_test();
 }

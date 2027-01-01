@@ -124,6 +124,49 @@ private:
   hal::usize m_count = 0;
 };
 
+/// Serial interrupt whose events a test reports itself
+class fake_serial_interrupt : public hal::serial_interrupt
+{
+public:
+  /// The events to refuse, as a port that can't detect them does
+  std::optional<hal::serial_event> unsupported;
+
+  ~fake_serial_interrupt() = default;
+
+  /// Call the subscriber, if there is one
+  void report(hal::serial_event p_events)
+  {
+    if (m_callback != nullptr) {
+      m_callback->callback(p_events);
+    }
+  }
+
+  [[nodiscard]] bool subscribed() const
+  {
+    return m_callback != nullptr;
+  }
+
+private:
+  void driver_on_receive(hal::serial_receive_callback& p_callback,
+                         hal::serial_event p_events) override
+  {
+    if (m_callback != nullptr) {
+      throw hal::subscription_busy(this);
+    }
+    if (unsupported and (p_events & *unsupported)) {
+      throw hal::operation_not_supported(this);
+    }
+    m_callback = &p_callback;
+  }
+
+  void driver_clear_receive() noexcept override
+  {
+    m_callback = nullptr;
+  }
+
+  hal::serial_receive_callback* m_callback = nullptr;
+};
+
 /**
  * @brief CAN bus manager that records the baud rates and filter modes set and
  * the calls to `bus_on()`

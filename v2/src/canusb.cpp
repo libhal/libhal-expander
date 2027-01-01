@@ -74,14 +74,22 @@ void canusb::driver_send(hal::can_message const& p_message)
 
 hal::circular_span<hal::can_message const> canusb::driver_receive_buffer()
 {
-  read_serial();
+  if (m_interrupt == nullptr) {
+    read_serial();
+  }
   return std::span<hal::can_message const>(m_receive_buffer);
 }
 
 hal::usize canusb::driver_receive_count()
 {
-  read_serial();
-  return m_receive_count;
+  if (m_interrupt == nullptr) {
+    read_serial();
+  }
+  auto const count = m_receive_count;
+  // Pairs with the fence in accept(): the messages that this count covers are
+  // visible to the caller, also if they were received on another core
+  std::atomic_thread_fence(std::memory_order_acquire);
+  return count;
 }
 
 void canusb::read_serial()
@@ -131,8 +139,14 @@ void canusb::accept(hal::byte p_character)
     auto const message =
       slcan::decode(std::span<hal::byte const>(m_line).first(m_line_size));
     if (message) {
-      m_receive_buffer[m_receive_count % m_receive_buffer.size()] = *message;
-      m_receive_count++;
+      auto const count = m_receive_count;
+      m_receive_buffer[count % m_receive_buffer.size()] = *message;
+      // Pairs with the fence in driver_receive_count()
+      std::atomic_thread_fence(std::memory_order_release);
+      m_receive_count = count + 1;
+      if (m_interrupt != nullptr) {
+        m_interrupt->report(*message);
+      }
     }
   }
   m_line_size = 0;
@@ -168,5 +182,68 @@ void canusb::bus_manager::driver_clear_bus_off() noexcept
 
 void canusb::bus_manager::driver_bus_on()
 {
+}
+
+canusb::interrupt::serial_callback::serial_callback(canusb& p_canusb)
+  : m_canusb(&p_canusb)
+{
+}
+
+void canusb::interrupt::serial_callback::callback(hal::serial_event) noexcept
+{
+  m_canusb->read_serial();
+}
+
+canusb::interrupt::interrupt(hal::ref<canusb> p_canusb,
+                             hal::ref<hal::serial_interrupt> p_serial_interrupt)
+  : m_canusb(p_canusb)
+  , m_serial_interrupt(p_serial_interrupt)
+  , m_serial_callback(*p_canusb)
+{
+}
+
+canusb::interrupt::~interrupt()
+{
+  // Another interrupt object may be the one with the subscriber
+  if (m_canusb->m_interrupt == this) {
+    driver_clear_receive();
+  }
+}
+
+void canusb::interrupt::driver_on_receive(hal::can_receive_callback& p_callback,
+                                          hal::can_receive_filter p_filter)
+{
+  if (m_canusb->m_interrupt != nullptr) {
+    throw hal::subscription_busy(this);
+  }
+  // Messages from before the subscription aren't reported
+  m_canusb->read_serial();
+
+  m_callback = &p_callback;
+  m_filter = p_filter;
+  // From here on, only the serial port's callback reads the serial port
+  m_canusb->m_interrupt = this;
+  try {
+    m_subscription = m_serial_interrupt->on_receive(
+      m_serial_callback,
+      hal::serial_event::idle | hal::serial_event::high_water);
+  } catch (...) {
+    m_canusb->m_interrupt = nullptr;
+    throw;
+  }
+}
+
+void canusb::interrupt::driver_clear_receive() noexcept
+{
+  // First, so that nothing else reads the serial port after this
+  m_subscription.reset();
+  m_canusb->m_interrupt = nullptr;
+}
+
+void canusb::interrupt::report(hal::can_message const& p_message)
+{
+  if (m_filter.matches(p_message)) {
+    m_callback->callback(p_message);
+  }
 }
 }  // namespace hal::expander::inline v2
